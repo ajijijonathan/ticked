@@ -263,14 +263,53 @@ function buildWordAsset(
   return { points, glowLight, glowDark };
 }
 
+interface BeeSwarmFooterProps {
+  paused?: boolean;
+}
+
 /**
- * Silky-smooth, zero-lag canvas bee swarm along the bottom of the login page.
- * Pre-renders bee sprites and word glows offscreen, then uses C2-continuous curved
- * staggered easing to smoothly converge into TICKED, FOCUS, DONE, CALM, and PLAN
- * and gracefully diverge outward across the warm horizon.
+ * Silky-smooth, zero-lag canvas bee swarm along the bottom of wide-desktop auth pages.
+ * Automatically stays off on screens under 1280px (zero GPU/battery cost), uses subtle
+ * opacity and smaller bee scale, and smoothly eases to rest whenever a user focuses a form input.
  */
-export function BeeSwarmFooter() {
+export function BeeSwarmFooter({ paused = false }: BeeSwarmFooterProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pausedPropRef = useRef(paused);
+  const [isInputFocused, setIsInputFocused] = React.useState(false);
+
+  useEffect(() => {
+    pausedPropRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    const isEditable = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      if (isEditable(e.target)) setIsInputFocused(true);
+    };
+    const onFocusOut = () => {
+      // Wait a tick so moving focus from email -> password doesn't flicker
+      window.requestAnimationFrame(() => {
+        setIsInputFocused(isEditable(document.activeElement));
+      });
+    };
+
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
+
+  const inputFocusedRef = useRef(isInputFocused);
+  useEffect(() => {
+    inputFocusedRef.current = isInputFocused;
+  }, [isInputFocused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -278,22 +317,22 @@ export function BeeSwarmFooter() {
     const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
+    const mqWide = window.matchMedia("(min-width: 1280px)");
     const mqReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let isWideDesktop = mqWide.matches;
     let reducedMotion = mqReduced.matches;
-    const onMotionChange = () => {
-      reducedMotion = mqReduced.matches;
-    };
-    mqReduced.addEventListener("change", onMotionChange);
 
     let width = 0;
     let height = 0;
     let dpr = 1;
-    let beeCount = 88;
+    let beeCount = 74;
     let bees: Bee[] = [];
     let wordAssets: WordAsset[] = [];
     let lightSprites: HTMLCanvasElement[] = [];
     let darkSprites: HTMLCanvasElement[] = [];
     let wordIndex = 0;
+    let rafId = 0;
+    let sceneBuilt = false;
 
     // Track theme via MutationObserver instead of querying classList every frame
     let isDark = document.documentElement.classList.contains("dark");
@@ -334,9 +373,11 @@ export function BeeSwarmFooter() {
     };
 
     const rebuildScene = () => {
+      if (!isWideDesktop) return;
       const rect = canvas.getBoundingClientRect();
+      if (rect.width < 100 || rect.height < 60) return;
       width = Math.max(320, rect.width);
-      height = Math.max(176, rect.height);
+      height = Math.max(160, rect.height);
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -345,7 +386,7 @@ export function BeeSwarmFooter() {
       lightSprites = buildBeeSprites(false, dpr);
       darkSprites = buildBeeSprites(true, dpr);
 
-      beeCount = width < 640 ? 60 : width < 1024 ? 78 : 92;
+      beeCount = 74;
       wordAssets = SWARM_WORDS.map((word) =>
         buildWordAsset(word, width, height, beeCount)
       );
@@ -368,12 +409,12 @@ export function BeeSwarmFooter() {
           prevX: startX,
           prevY: startY,
           heading: -0.25,
-          scale: (width < 640 ? 0.64 : 0.72) + Math.random() * 0.26,
+          scale: 0.56 + Math.random() * 0.22,
           wingPhase: Math.random() * SPRITE_FRAMES,
-          wingSpeed: 0.42 + Math.random() * 0.18,
+          wingSpeed: 0.36 + Math.random() * 0.14,
           buzzPhase: Math.random() * Math.PI * 2,
           stagger: 0,
-          arcBend: (Math.random() - 0.5) * 72,
+          arcBend: (Math.random() - 0.5) * 64,
           fromX: startX,
           fromY: startY,
           wordX: pt.x,
@@ -381,43 +422,40 @@ export function BeeSwarmFooter() {
           scatterX: width * (0.04 + Math.random() * 0.92),
           scatterY: height * (0.14 + Math.random() * 0.74),
           driftPhase: Math.random() * Math.PI * 2,
-          driftRadiusX: 12 + Math.random() * 18,
-          driftRadiusY: 6 + Math.random() * 11,
+          driftRadiusX: 10 + Math.random() * 14,
+          driftRadiusY: 5 + Math.random() * 9,
         };
       });
 
       assignNextWordAndScatter(wordIndex, false);
+      sceneBuilt = true;
     };
 
-    rebuildScene();
-
-    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const onResize = () => {
-      if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(rebuildScene, 140);
-    };
-    window.addEventListener("resize", onResize);
-
-    // Smooth 11-second cycle per word:
-    // 0.00 -> 0.34: Silky staggered curved convergence into the spelled word
-    // 0.34 -> 0.64: Calm hovering hum in crystal-clear word formation
-    // 0.64 -> 0.96: Silky staggered curved divergence outward across the horizon
-    // 0.96 -> 1.00: Brief gentle free-drift poise before seamlessly converging into next word
-    const CYCLE_SECONDS = 11.0;
+    const CYCLE_SECONDS = 13.5;
     const SPRITE_DRAW_SIZE = 26;
     let elapsed = 0;
+    let motionFactor = 1;
     let lastTime = performance.now();
-    let rafId = 0;
 
     const frame = (now: number) => {
+      if (!isWideDesktop) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(frame);
-      if (document.visibilityState === "hidden") {
+      if (document.visibilityState === "hidden" || !sceneBuilt) {
         lastTime = now;
         return;
       }
 
-      const dt = Math.min(0.04, (now - lastTime) / 1000);
+      const rawDt = Math.min(0.04, (now - lastTime) / 1000);
       lastTime = now;
+
+      // Smoothly decelerate to calm rest while typing in an input or externally paused
+      const shouldPause = pausedPropRef.current || inputFocusedRef.current;
+      const targetMotion = shouldPause ? 0 : 1;
+      motionFactor += (targetMotion - motionFactor) * Math.min(1, rawDt * 7);
+      const dt = rawDt * motionFactor;
 
       ctx.clearRect(0, 0, width, height);
       const sprites = isDark ? darkSprites : lightSprites;
@@ -425,7 +463,7 @@ export function BeeSwarmFooter() {
 
       if (reducedMotion) {
         if (activeAsset) {
-          ctx.globalAlpha = 0.11;
+          ctx.globalAlpha = 0.09;
           ctx.drawImage(
             isDark ? activeAsset.glowDark : activeAsset.glowLight,
             0,
@@ -461,10 +499,10 @@ export function BeeSwarmFooter() {
 
       const phaseT = (elapsed % CYCLE_SECONDS) / CYCLE_SECONDS;
 
-      // Blit pre-rendered soft word glow smoothly during the hold window (zero shadowBlur cost!)
+      // Blit pre-rendered soft word glow smoothly during the hold window
       if (activeAsset && phaseT >= 0.28 && phaseT <= 0.68) {
         const glowT = (phaseT - 0.28) / 0.4;
-        const glowAlpha = Math.sin(glowT * Math.PI) * (isDark ? 0.14 : 0.11);
+        const glowAlpha = Math.sin(glowT * Math.PI) * (isDark ? 0.11 : 0.09);
         if (glowAlpha > 0.005) {
           ctx.globalAlpha = glowAlpha;
           ctx.drawImage(
@@ -485,11 +523,11 @@ export function BeeSwarmFooter() {
         bee.prevX = bee.x;
         bee.prevY = bee.y;
         bee.wingPhase = (bee.wingPhase + bee.wingSpeed * dtScale) % SPRITE_FRAMES;
-        bee.buzzPhase += 0.065 * dtScale;
-        bee.driftPhase += 0.022 * dtScale;
+        bee.buzzPhase += 0.055 * dtScale;
+        bee.driftPhase += 0.018 * dtScale;
 
-        const hoverX = Math.cos(bee.buzzPhase) * 0.95;
-        const hoverY = Math.sin(bee.buzzPhase * 1.19) * 0.95;
+        const hoverX = Math.cos(bee.buzzPhase) * 0.85;
+        const hoverY = Math.sin(bee.buzzPhase * 1.19) * 0.85;
 
         const driftX = Math.cos(bee.driftPhase) * bee.driftRadiusX;
         const driftY = Math.sin(bee.driftPhase * 1.13) * bee.driftRadiusY;
@@ -497,12 +535,10 @@ export function BeeSwarmFooter() {
         let settled = false;
 
         if (phaseT < 0.36) {
-          // Smooth staggered curved convergence: fromPos -> wordPos
           const localT = clamp01((phaseT - bee.stagger * 0.72) / 0.23);
           const e = smootherstep(localT);
           const arc = Math.sin(e * Math.PI) * bee.arcBend;
 
-          // Perpendicular curve offset for graceful sweeping ribbons
           const dx = bee.wordX - bee.fromX;
           const dy = bee.wordY - bee.fromY;
           const len = Math.max(1, Math.hypot(dx, dy));
@@ -513,12 +549,10 @@ export function BeeSwarmFooter() {
           bee.y = bee.fromY + dy * e + perpY * arc + hoverY * e;
           settled = localT >= 0.98;
         } else if (phaseT < 0.62) {
-          // Calm hovering hum locked cleanly into the spelled word
           bee.x = bee.wordX + hoverX;
           bee.y = bee.wordY + hoverY;
           settled = true;
         } else {
-          // Smooth staggered curved divergence: wordPos -> scatterPos + gentle organic drift
           const localT = clamp01((phaseT - 0.62 - bee.stagger * 0.7) / 0.25);
           const e = smootherstep(localT);
           const arc = Math.sin(e * Math.PI) * -bee.arcBend;
@@ -535,21 +569,19 @@ export function BeeSwarmFooter() {
           bee.y = bee.wordY + dy * e + perpY * arc + hoverY * (1 - e);
         }
 
-        // Smoothly steer heading along instantaneous velocity (or calm upward-right poise when settled)
         const vx = bee.x - bee.prevX;
         const vy = bee.y - bee.prevY;
         const speedSq = vx * vx + vy * vy;
         const desiredHeading =
           settled || speedSq < 0.08
-            ? -0.26 + Math.sin(bee.buzzPhase * 0.8) * 0.14
+            ? -0.26 + Math.sin(bee.buzzPhase * 0.8) * 0.12
             : Math.atan2(vy, vx);
-        bee.heading = lerpAngle(bee.heading, desiredHeading, Math.min(1, 0.22 * dtScale));
+        bee.heading = lerpAngle(bee.heading, desiredHeading, Math.min(1, 0.2 * dtScale));
 
         const sprite = sprites[Math.floor(bee.wingPhase) % SPRITE_FRAMES];
         const drawSize = SPRITE_DRAW_SIZE * bee.scale;
         const halfDraw = drawSize * 0.5;
 
-        // Fast GPU transform + single sprite blit (zero path/gradient/clip allocations!)
         const cos = Math.cos(bee.heading);
         const sin = Math.sin(bee.heading);
         ctx.setTransform(
@@ -563,28 +595,65 @@ export function BeeSwarmFooter() {
         ctx.drawImage(sprite, -halfDraw, -halfDraw, drawSize, drawSize);
       }
 
-      // Restore base transform once after batch drawing all bees
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    rafId = window.requestAnimationFrame(frame);
+    const startIfWide = () => {
+      if (!isWideDesktop) return;
+      rebuildScene();
+      if (!rafId && sceneBuilt) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(frame);
+      }
+    };
+
+    const onWideChange = () => {
+      isWideDesktop = mqWide.matches;
+      if (isWideDesktop) {
+        startIfWide();
+      } else if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const onMotionChange = () => {
+      reducedMotion = mqReduced.matches;
+    };
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (!isWideDesktop) return;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(rebuildScene, 140);
+    };
+
+    startIfWide();
+    mqWide.addEventListener("change", onWideChange);
+    mqReduced.addEventListener("change", onMotionChange);
+    window.addEventListener("resize", onResize);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
+      mqWide.removeEventListener("change", onWideChange);
       mqReduced.removeEventListener("change", onMotionChange);
       themeObserver.disconnect();
     };
   }, []);
 
+  const isQuiet = paused || isInputFocused;
+
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 bottom-0 -z-10 h-44 overflow-hidden select-none sm:h-52"
+      className={`pointer-events-none fixed inset-x-0 bottom-0 -z-10 hidden h-44 overflow-hidden select-none transition-opacity duration-500 xl:block ${
+        isQuiet ? "opacity-25 dark:opacity-20" : "opacity-65 dark:opacity-55"
+      }`}
     >
       {/* Soft warm honey-gold horizon mist grounding the swarm */}
-      <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-amber-300/[0.16] via-amber-200/[0.06] to-transparent dark:from-amber-500/[0.11] dark:via-ember-500/[0.04] dark:to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-amber-300/[0.12] via-amber-200/[0.04] to-transparent dark:from-amber-500/[0.09] dark:via-ember-500/[0.03] dark:to-transparent" />
       <canvas ref={canvasRef} className="h-full w-full will-change-transform" />
     </div>
   );

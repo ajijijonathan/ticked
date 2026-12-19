@@ -11,7 +11,6 @@ import {
   Mail,
   Sparkles,
 } from "lucide-react";
-import { BeeSwarmFooter } from "./BeeSwarmFooter";
 import { PwaInstallButton } from "./PwaManager";
 import { SkyBackdrop } from "./SkyBackdrop";
 import { ThemeToggle } from "./ThemeProvider";
@@ -92,7 +91,6 @@ export function ForgotPasswordForm() {
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       <SkyBackdrop />
-      <BeeSwarmFooter />
 
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 animate-fade-in sm:px-10 sm:pt-8">
         <Link

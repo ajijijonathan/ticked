@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  Wind,
 } from "lucide-react";
 import { BeeSwarmFooter } from "./BeeSwarmFooter";
 import { SkyBackdrop } from "./SkyBackdrop";
@@ -279,9 +280,31 @@ export function AuthForm({
   );
   const [thirdTaskTicked, setThirdTaskTicked] = useState(false);
   const [todayStamp, setTodayStamp] = useState("");
+  const [calmMode, setCalmMode] = useState(false);
 
   const isSignup = mode === "signup";
   const headlineSegments = isSignup ? SIGNUP_SEGMENTS : LOGIN_SEGMENTS;
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("ticked-login-calm-mode");
+      if (saved === "true") setCalmMode(true);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleCalmMode = () => {
+    setCalmMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("ticked-login-calm-mode", String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const oauthMsg = getOAuthErrorMessage(oauthError, oauthProvider);
@@ -386,13 +409,36 @@ export function AuthForm({
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       <SkyBackdrop />
-      <BeeSwarmFooter />
+      {!calmMode && <BeeSwarmFooter />}
 
       {/* Spacious Floating Top Bar */}
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 animate-fade-in sm:px-10 sm:pt-8">
         <TickedBrand size="md" />
 
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleCalmMode}
+            aria-pressed={calmMode}
+            title={
+              calmMode
+                ? "Switch back to subtle bee swarm on desktop"
+                : "Hide bee swarm for pure calm mode"
+            }
+            className="hidden h-9 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated/85 px-3 text-xs font-semibold text-ink-soft shadow-atelier-xs backdrop-blur-md transition-all hover:border-ember-500/40 hover:text-ink xl:inline-flex dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C4BDB3] dark:hover:border-ember-400/40 dark:hover:text-white"
+          >
+            {calmMode ? (
+              <>
+                <Wind className="h-3.5 w-3.5 text-sage-500 dark:text-sage-400" aria-hidden="true" />
+                Calm
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                Swarm
+              </>
+            )}
+          </button>
           <PwaInstallButton />
           <ThemeToggle />
         </div>
@@ -603,9 +649,8 @@ export function AuthForm({
 
               {/* Social OAuth Button(s) — Google primary; Facebook shown only if configured */}
               <div
-                className={`mt-6 grid grid-cols-1 gap-2.5 animate-rise-in ${
-                  enabledProviders?.facebook ? "sm:grid-cols-2" : ""
-                }`}
+                className={`mt-6 grid grid-cols-1 gap-2.5 animate-rise-in ${enabledProviders?.facebook ? "sm:grid-cols-2" : ""
+                  }`}
                 style={{ animationDelay: "145ms" }}
               >
                 <a
@@ -616,11 +661,10 @@ export function AuthForm({
                       ? "Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET to enable Google sign-in"
                       : undefined
                   }
-                  className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
-                    oauthLoading && oauthLoading !== "google"
+                  className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${oauthLoading && oauthLoading !== "google"
                       ? "pointer-events-none opacity-60"
                       : ""
-                  }`}
+                    }`}
                 >
                   {oauthLoading === "google" ? (
                     <Loader2
@@ -641,11 +685,10 @@ export function AuthForm({
                   <a
                     href={`/api/auth/oauth/facebook?from=${mode}`}
                     onClick={() => setOauthLoading("facebook")}
-                    className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
-                      oauthLoading && oauthLoading !== "facebook"
+                    className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${oauthLoading && oauthLoading !== "facebook"
                         ? "pointer-events-none opacity-60"
                         : ""
-                    }`}
+                      }`}
                   >
                     {oauthLoading === "facebook" ? (
                       <Loader2
