@@ -601,9 +601,11 @@ export function AuthForm({
                 </div>
               )}
 
-              {/* Social OAuth Buttons (Google & Facebook) */}
+              {/* Social OAuth Button(s) — Google primary; Facebook shown only if configured */}
               <div
-                className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2 animate-rise-in"
+                className={`mt-6 grid grid-cols-1 gap-2.5 animate-rise-in ${
+                  enabledProviders?.facebook ? "sm:grid-cols-2" : ""
+                }`}
                 style={{ animationDelay: "145ms" }}
               >
                 <a
@@ -614,7 +616,7 @@ export function AuthForm({
                       ? "Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET to enable Google sign-in"
                       : undefined
                   }
-                  className={`inline-flex items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
+                  className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
                     oauthLoading && oauthLoading !== "google"
                       ? "pointer-events-none opacity-60"
                       : ""
@@ -628,33 +630,34 @@ export function AuthForm({
                   ) : (
                     <GoogleIcon className="h-[18px] w-[18px] shrink-0" />
                   )}
-                  <span>Google</span>
+                  <span>
+                    {enabledProviders?.facebook
+                      ? "Google"
+                      : "Continue with Google"}
+                  </span>
                 </a>
 
-                <a
-                  href={`/api/auth/oauth/facebook?from=${mode}`}
-                  onClick={() => setOauthLoading("facebook")}
-                  title={
-                    enabledProviders && !enabledProviders.facebook
-                      ? "Configure FACEBOOK_CLIENT_ID & FACEBOOK_CLIENT_SECRET to enable Facebook sign-in"
-                      : undefined
-                  }
-                  className={`inline-flex items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
-                    oauthLoading && oauthLoading !== "facebook"
-                      ? "pointer-events-none opacity-60"
-                      : ""
-                  }`}
-                >
-                  {oauthLoading === "facebook" ? (
-                    <Loader2
-                      className="h-4 w-4 animate-spin text-ember-500"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <FacebookIcon className="h-[18px] w-[18px] shrink-0" />
-                  )}
-                  <span>Facebook</span>
-                </a>
+                {enabledProviders?.facebook && (
+                  <a
+                    href={`/api/auth/oauth/facebook?from=${mode}`}
+                    onClick={() => setOauthLoading("facebook")}
+                    className={`inline-flex w-full items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
+                      oauthLoading && oauthLoading !== "facebook"
+                        ? "pointer-events-none opacity-60"
+                        : ""
+                    }`}
+                  >
+                    {oauthLoading === "facebook" ? (
+                      <Loader2
+                        className="h-4 w-4 animate-spin text-ember-500"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <FacebookIcon className="h-[18px] w-[18px] shrink-0" />
+                    )}
+                    <span>Facebook</span>
+                  </a>
+                )}
               </div>
 
               <div

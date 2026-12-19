@@ -43,10 +43,12 @@ export async function POST(request: Request) {
     const isValid = await verifyPassword(password, userRecord?.passwordHash);
     if (!userRecord || !isValid) {
       if (userRecord && !userRecord.passwordHash && userRecord.oauthAccounts.length > 0) {
+        const providerNames = userRecord.oauthAccounts
+          .map((a) => (a.provider === "google" ? "Google" : a.provider === "facebook" ? "Facebook" : a.provider))
+          .join(" or ");
         return NextResponse.json(
           {
-            error:
-              "This account uses Google or Facebook sign-in. Continue with your social provider below, or use Forgot Password to set a password.",
+            error: `This account uses ${providerNames} sign-in. Continue with ${providerNames}, or use Forgot Password to set a password.`,
           },
           { status: 401 }
         );
