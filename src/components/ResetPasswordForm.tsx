@@ -13,6 +13,7 @@ import {
   Lock,
   ShieldCheck,
 } from "lucide-react";
+import { HorizonFlourish } from "./HorizonFlourish";
 import { PwaInstallButton } from "./PwaManager";
 import { SkyBackdrop } from "./SkyBackdrop";
 import { ThemeToggle } from "./ThemeProvider";
@@ -86,6 +87,7 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       <SkyBackdrop />
+      <HorizonFlourish />
 
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 animate-fade-in sm:px-10 sm:pt-8">
         <Link

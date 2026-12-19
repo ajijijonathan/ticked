@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  CalendarClock,
   Eye,
   EyeOff,
   KeyRound,
@@ -16,8 +15,10 @@ import {
   Sparkles,
   User,
 } from "lucide-react";
+import { HorizonFlourish } from "./HorizonFlourish";
+import { InteractivePreviewCard } from "./InteractivePreviewCard";
 import { SkyBackdrop } from "./SkyBackdrop";
-import { TickedBrand, TickedLogo } from "./TickedLogo";
+import { TickedBrand } from "./TickedLogo";
 import { PwaInstallButton } from "./PwaManager";
 import { ThemeToggle } from "./ThemeProvider";
 import { useToast } from "./ToastProvider";
@@ -92,22 +93,6 @@ const SIGNUP_SEGMENTS: TextSegment[] = [
   { text: "Begin your " },
   { text: "quiet", accent: true },
   { text: " workspace." },
-];
-
-const PREVIEW_TASKS = [
-  {
-    title: "Finalize Q4 product roadmap",
-    done: true,
-  },
-  {
-    title: "Review design polish & mobile flow",
-    done: true,
-  },
-  {
-    title: "Book evening studio session",
-    done: false,
-    due: "Today",
-  },
 ];
 
 type TypePhase = "typing" | "holding" | "deleting" | "paused";
@@ -253,7 +238,6 @@ export function AuthForm({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
-  const [thirdTaskTicked, setThirdTaskTicked] = useState(false);
   const [todayStamp, setTodayStamp] = useState("");
 
   const isSignup = mode === "signup";
@@ -289,18 +273,6 @@ export function AuthForm({
     } catch {
       setTodayStamp("");
     }
-  }, []);
-
-  // Gentle looping completion preview on the third card task (disabled on reduced motion)
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (mq.matches) return;
-
-    const interval = setInterval(() => {
-      setThirdTaskTicked((prev) => !prev);
-    }, 3600);
-
-    return () => clearInterval(interval);
   }, []);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -368,11 +340,10 @@ export function AuthForm({
     setErrorMessage(null);
   };
 
-  const completedPreviewCount = thirdTaskTicked ? 3 : 2;
-
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       <SkyBackdrop />
+      <HorizonFlourish />
 
       {/* Spacious Floating Top Bar */}
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 animate-fade-in sm:px-10 sm:pt-8">
@@ -413,100 +384,8 @@ export function AuthForm({
               to your account.
             </p>
 
-            {/* Floating Desktop Preview Card with Live Ticking Motion */}
-            <div
-              aria-hidden="true"
-              className="mt-8 hidden max-w-lg animate-rise-in lg:block"
-              style={{ animationDelay: "220ms" }}
-            >
-              <div className="atelier-surface animate-float-slow rounded-[26px] p-5 shadow-atelier-md transition-shadow duration-500 hover:shadow-atelier-lg">
-                <div className="flex items-center justify-between border-b border-stone-900/[0.08] pb-3.5 dark:border-white/[0.08]">
-                  <div className="flex items-center gap-2.5">
-                    <TickedLogo size="sm" />
-                    <div>
-                      <p className="text-sm font-semibold text-ink dark:text-[#FAF7F2]">
-                        Today&apos;s Focus
-                      </p>
-                      <p className="text-xs text-ink-muted dark:text-[#8E877E]">
-                        Work Sprint · Personal
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`rounded-full px-3 py-1 font-mono text-xs font-semibold tabular-nums transition-colors duration-500 ${thirdTaskTicked
-                      ? "bg-sage-500/15 text-sage-500 dark:bg-sage-400/20 dark:text-sage-400"
-                      : "bg-ember-500/[0.12] text-ember-700 dark:bg-ember-400/15 dark:text-ember-300"
-                      }`}
-                  >
-                    {completedPreviewCount} / 3 ticked
-                  </span>
-                </div>
-
-                <ul className="mt-3.5 space-y-2.5">
-                  {PREVIEW_TASKS.map((task, idx) => {
-                    const isDone = idx === 2 ? thirdTaskTicked : task.done;
-                    return (
-                      <li
-                        key={task.title}
-                        style={{ animationDelay: `${280 + idx * 85}ms` }}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-stone-900/[0.06] bg-paper/70 px-3.5 py-2.5 transition-all duration-300 animate-rise-in hover:-translate-y-[1px] hover:border-stone-900/[0.12] dark:border-white/[0.06] dark:bg-white/[0.03] dark:hover:border-white/[0.12]"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
-                            {idx === 2 && isDone && (
-                              <span className="animate-ring-burst absolute inset-0 rounded-full border-2 border-ember-500/70" />
-                            )}
-                            <span
-                              className={`flex h-5 w-5 items-center justify-center rounded-full border transition-all duration-300 ${isDone
-                                ? "scale-100 border-ember-500 bg-ember-500 text-white shadow-[0_2px_8px_rgba(217,93,57,0.35)]"
-                                : "scale-95 border-stone-900/25 bg-transparent dark:border-white/25"
-                                }`}
-                            >
-                              {isDone && (
-                                <svg
-                                  viewBox="0 0 16 16"
-                                  fill="none"
-                                  className="h-3 w-3"
-                                >
-                                  <path
-                                    d="M3.5 8.5L6.5 11.5L12.5 4.5"
-                                    stroke="currentColor"
-                                    strokeWidth="2.4"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeDasharray="24"
-                                    className="animate-check-draw"
-                                  />
-                                </svg>
-                              )}
-                            </span>
-                          </span>
-                          <span
-                            className={`truncate text-sm font-medium transition-colors duration-300 ${isDone
-                              ? "text-ink-muted line-through dark:text-[#7E786F]"
-                              : "text-ink dark:text-[#FAF7F2]"
-                              }`}
-                          >
-                            {task.title}
-                          </span>
-                        </div>
-
-                        {task.due && !isDone ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                            <CalendarClock className="h-3 w-3" />
-                            {task.due}
-                          </span>
-                        ) : (
-                          <span className="shrink-0 font-mono text-[11px] text-ink-muted dark:text-[#7E786F]">
-                            Done
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </div>
+            {/* Interactive "Try Ticking One" Desktop Preview Card */}
+            <InteractivePreviewCard />
 
             {/* Subtle Trust Highlights on Desktop */}
             <div
