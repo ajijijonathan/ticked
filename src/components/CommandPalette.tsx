@@ -11,11 +11,26 @@ import {
   Search,
   Settings,
   Sun,
+  Sunset,
   Timer,
   X,
 } from "lucide-react";
-import type { ItemDTO, ListWithItemsDTO, WorkspaceView } from "@/lib/types";
+import { parseNaturalTask } from "@/lib/naturalTaskParser";
+import type {
+  ItemDTO,
+  ListWithItemsDTO,
+  Priority,
+  Recurrence,
+  WorkspaceView,
+} from "@/lib/types";
 import { useTheme } from "./ThemeProvider";
+
+export interface QuickCapturePayload {
+  title: string;
+  dueDate?: string | null;
+  priority?: Priority;
+  recurrence?: Recurrence;
+}
 
 interface CommandPaletteProps {
   open: boolean;
@@ -24,9 +39,13 @@ interface CommandPaletteProps {
   onClose: () => void;
   onSelectView: (view: Exclude<WorkspaceView, "list">) => void;
   onSelectList: (listId: string) => void;
-  onQuickCaptureTask: (listId: string, title: string) => Promise<void>;
+  onQuickCaptureTask: (
+    listId: string,
+    payload: QuickCapturePayload
+  ) => Promise<void>;
   onQuickCreateList: () => void;
   onOpenSettings: () => void;
+  onOpenShutdown: () => void;
   onStartFocus: (item: ItemDTO, listTitle: string) => void;
 }
 
@@ -50,6 +69,7 @@ export function CommandPalette({
   onQuickCaptureTask,
   onQuickCreateList,
   onOpenSettings,
+  onOpenShutdown,
   onStartFocus,
 }: CommandPaletteProps) {
   const { theme, toggleTheme } = useTheme();
@@ -79,19 +99,34 @@ export function CommandPalette({
     const q = query.trim().toLowerCase();
     const out: PaletteCommand[] = [];
 
-    // 1. Instant Quick-Capture when user types a phrase
+    // 1. Instant Natural-Language Quick-Capture when user types a phrase
     if (query.trim().length > 0 && defaultCaptureList) {
-      const titleToAdd = query.trim();
+      const parsed = parseNaturalTask(query);
+      const tokenSummaryParts: string[] = [];
+      if (parsed.dueDateLabel) tokenSummaryParts.push(parsed.dueDateLabel);
+      if (parsed.priority) tokenSummaryParts.push(`${parsed.priority} priority`);
+      if (parsed.recurrence) tokenSummaryParts.push(parsed.recurrence);
+
+      const subtitle =
+        tokenSummaryParts.length > 0
+          ? `${defaultCaptureList.title} · ${tokenSummaryParts.join(" · ")}`
+          : `Capture into ${defaultCaptureList.title}`;
+
       out.push({
         id: "quick-capture",
         section: "Quick Capture",
-        title: `Add "${titleToAdd}"`,
-        subtitle: `Capture into ${defaultCaptureList.title}`,
+        title: `Add "${parsed.cleanTitle}"`,
+        subtitle,
         color: defaultCaptureList.color,
         icon: <Plus className="h-4 w-4 text-ember-600 dark:text-ember-400" />,
         onSelect: () => {
           onClose();
-          void onQuickCaptureTask(defaultCaptureList.id, titleToAdd);
+          void onQuickCaptureTask(defaultCaptureList.id, {
+            title: parsed.cleanTitle,
+            dueDate: parsed.dueDate,
+            priority: parsed.priority ?? "medium",
+            recurrence: parsed.recurrence ?? "none",
+          });
         },
       });
     }
@@ -202,6 +237,17 @@ export function CommandPalette({
     // 5. Workspace Actions
     const actions: PaletteCommand[] = [
       {
+        id: "act-shutdown",
+        section: "Actions",
+        title: "Evening Shutdown Ritual",
+        subtitle: "Review today's wins & roll unfinished tasks to tomorrow",
+        icon: <Sunset className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
+        onSelect: () => {
+          onClose();
+          onOpenShutdown();
+        },
+      },
+      {
         id: "act-new-list",
         section: "Actions",
         title: "Create New Collection",
@@ -265,6 +311,7 @@ export function CommandPalette({
     onQuickCaptureTask,
     onQuickCreateList,
     onOpenSettings,
+    onOpenShutdown,
     onStartFocus,
   ]);
 
@@ -322,7 +369,7 @@ export function CommandPalette({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tasks, jump to a list, or type to quick-add..."
+            placeholder='Search or capture (e.g. "Pay rent tomorrow !high monthly")...'
             className="block flex-1 bg-transparent text-sm text-ink placeholder-ink-muted focus:outline-none dark:text-[#FAF7F2] dark:placeholder-[#7A746B]"
           />
           <button

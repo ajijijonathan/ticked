@@ -5,15 +5,23 @@ import {
   AlertCircle,
   Calendar,
   Check,
+  CloudRain,
   Command,
+  Flame,
+  Headphones,
   Pause,
   Play,
   RotateCcw,
   Timer,
   Volume2,
   VolumeX,
+  Waves,
   X,
 } from "lucide-react";
+import {
+  AmbientSoundscapeEngine,
+  type SoundscapeMode,
+} from "@/lib/ambientAudio";
 import { formatDueDateLabel, getDueStatus } from "@/lib/dates";
 import type { ItemDTO, ListWithItemsDTO } from "@/lib/types";
 
@@ -36,6 +44,17 @@ const PRESETS = [
   { label: "15m", seconds: 15 * 60 },
   { label: "5m", seconds: 5 * 60 },
 ] as const;
+
+const SOUNDSCAPE_OPTIONS: Array<{
+  id: Exclude<SoundscapeMode, "off">;
+  label: string;
+}> = [
+  { id: "rain", label: "Rain" },
+  { id: "brown", label: "Brown" },
+  { id: "fireplace", label: "Fire" },
+];
+
+const VOLUME_STORAGE_KEY = "ticked-focus-soundscape-volume";
 
 function playGentleChime() {
   try {
@@ -83,7 +102,49 @@ export function FocusRail({
   const [isRunning, setIsRunning] = useState(false);
   const [sessionFinished, setSessionFinished] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundscape, setSoundscape] = useState<SoundscapeMode>("off");
+  const [ambientVolume, setAmbientVolume] = useState(0.45);
   const lastTargetIdRef = useRef<string | null>(null);
+  const audioEngineRef = useRef<AmbientSoundscapeEngine | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedVol = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+      if (savedVol) {
+        const parsed = Number.parseFloat(savedVol);
+        if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 1) {
+          setAmbientVolume(parsed);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    return () => {
+      audioEngineRef.current?.dispose();
+      audioEngineRef.current = null;
+    };
+  }, []);
+
+  const handleSelectSoundscape = (mode: Exclude<SoundscapeMode, "off">) => {
+    const nextMode: SoundscapeMode = soundscape === mode ? "off" : mode;
+    if (!audioEngineRef.current) {
+      audioEngineRef.current = new AmbientSoundscapeEngine();
+    }
+    audioEngineRef.current.setVolume(ambientVolume);
+    audioEngineRef.current.setMode(nextMode);
+    setSoundscape(nextMode);
+  };
+
+  const handleAmbientVolumeChange = (nextVol: number) => {
+    setAmbientVolume(nextVol);
+    audioEngineRef.current?.setVolume(nextVol);
+    try {
+      window.localStorage.setItem(VOLUME_STORAGE_KEY, String(nextVol));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   // Sync focusTarget if user picks a new task to focus on
   useEffect(() => {
@@ -360,6 +421,77 @@ export function FocusRail({
               Session done! Tick off task
             </button>
           )}
+
+          {/* Built-in Web Audio Ambient Focus Soundscapes */}
+          <div className="mt-4 w-full border-t border-stone-900/[0.08] pt-3.5 dark:border-white/[0.08]">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]">
+                <Headphones className="h-3 w-3 text-ember-500" aria-hidden="true" />
+                Soundscape
+              </span>
+              {soundscape !== "off" && (
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-sage-500 dark:text-sage-400">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sage-500 dark:bg-sage-400" />
+                  Playing
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {SOUNDSCAPE_OPTIONS.map((opt) => {
+                const active = soundscape === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectSoundscape(opt.id)}
+                    className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-all ${
+                      active
+                        ? "border-ember-500/45 bg-ember-500/15 text-ember-700 shadow-atelier-xs dark:border-ember-400/45 dark:bg-ember-400/20 dark:text-ember-300"
+                        : "border-stone-900/10 bg-paper/70 text-ink-soft hover:border-stone-900/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#B5AEA4] dark:hover:text-white"
+                    }`}
+                  >
+                    {opt.id === "rain" ? (
+                      <CloudRain className="h-3 w-3" aria-hidden="true" />
+                    ) : opt.id === "brown" ? (
+                      <Waves className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Flame className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {soundscape !== "off" && (
+              <div className="mt-2.5 flex items-center gap-2 animate-fade-in">
+                <Volume2
+                  className="h-3.5 w-3.5 shrink-0 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <label htmlFor="focus-soundscape-volume" className="sr-only">
+                  Ambient soundscape volume
+                </label>
+                <input
+                  id="focus-soundscape-volume"
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={ambientVolume}
+                  onChange={(e) =>
+                    handleAmbientVolumeChange(Number.parseFloat(e.target.value))
+                  }
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-stone-900/15 accent-ember-500 dark:bg-white/15 dark:accent-ember-400"
+                />
+                <span className="w-7 text-right font-mono text-[10px] tabular-nums text-ink-muted">
+                  {Math.round(ambientVolume * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 

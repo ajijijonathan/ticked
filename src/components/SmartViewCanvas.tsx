@@ -10,6 +10,7 @@ import {
   ListChecks,
   Repeat,
   Sun,
+  Sunset,
   Timer,
 } from "lucide-react";
 import {
@@ -33,6 +34,7 @@ interface SmartViewCanvasProps {
   onSelectList: (listId: string) => void;
   onToggleDone: (item: ItemDTO) => Promise<void>;
   onStartFocus: (item: ItemDTO, listTitle: string) => void;
+  onOpenShutdown: () => void;
 }
 
 interface SmartEntry {
@@ -52,6 +54,7 @@ export function SmartViewCanvas({
   onSelectList,
   onToggleDone,
   onStartFocus,
+  onOpenShutdown,
 }: SmartViewCanvasProps) {
   const { overdueEntries, todayEntries, upcomingGroups, totalCount } =
     useMemo(() => {
@@ -273,9 +276,21 @@ export function SmartViewCanvas({
                 : "Your 7-day horizon sorted by due date and priority."}
             </p>
           </div>
-          <span className="rounded-full border border-stone-900/10 bg-paper/80 px-4 py-1.5 font-mono text-xs font-semibold tabular-nums text-ink dark:border-white/10 dark:bg-white/[0.05] dark:text-[#FAF7F2]">
-            {totalCount} {totalCount === 1 ? "task" : "tasks"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === "my-day" && (
+              <button
+                type="button"
+                onClick={onOpenShutdown}
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-800 shadow-atelier-xs transition-all hover:border-amber-500/50 hover:bg-amber-500/20 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25"
+              >
+                <Sunset className="h-3.5 w-3.5" aria-hidden="true" />
+                Evening Shutdown
+              </button>
+            )}
+            <span className="rounded-full border border-stone-900/10 bg-paper/80 px-4 py-1.5 font-mono text-xs font-semibold tabular-nums text-ink dark:border-white/10 dark:bg-white/[0.05] dark:text-[#FAF7F2]">
+              {totalCount} {totalCount === 1 ? "task" : "tasks"}
+            </span>
+          </div>
         </div>
       </section>
 

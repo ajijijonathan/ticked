@@ -23,12 +23,18 @@ import {
   Repeat,
   Search,
   Settings,
+  Sparkles,
   StickyNote,
   Trash2,
   Users,
   X,
 } from "lucide-react";
-import { getDueStatus, getTodayDateString } from "@/lib/dates";
+import {
+  getDueStatus,
+  getTodayDateString,
+  getTomorrowDateString,
+} from "@/lib/dates";
+import { parseNaturalTask } from "@/lib/naturalTaskParser";
 import {
   PRIORITY_WEIGHT,
   type ItemDTO,
@@ -44,9 +50,10 @@ import {
 } from "@/lib/types";
 import { AccountSettingsModal } from "./AccountSettingsModal";
 import { AmbientCanvas } from "./AmbientCanvas";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette, type QuickCapturePayload } from "./CommandPalette";
 import { ConfirmModal } from "./ConfirmModal";
 import { DashboardOverview } from "./DashboardOverview";
+import { EveningShutdownModal } from "./EveningShutdownModal";
 import { FocusRail, type FocusTarget } from "./FocusRail";
 import { ItemRow } from "./ItemRow";
 import { ListSidebar } from "./ListSidebar";
@@ -120,7 +127,13 @@ export function WorkspaceApp({
     useState<Recurrence>("none");
   const [newItemNotes, setNewItemNotes] = useState("");
   const [showNotesField, setShowNotesField] = useState(false);
+  const [keepLiteralTitle, setKeepLiteralTitle] = useState(false);
   const [isAddingItem, setIsAddingItem] = useState(false);
+
+  const parsedNewTask = useMemo(
+    () => parseNaturalTask(newItemTitle),
+    [newItemTitle]
+  );
 
   // Drag-and-drop state
   const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
@@ -138,6 +151,7 @@ export function WorkspaceApp({
   const [shareModalListId, setShareModalListId] = useState<string | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shutdownOpen, setShutdownOpen] = useState(false);
 
   // Focus Timer target
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
@@ -595,13 +609,30 @@ export function WorkspaceApp({
     const trimmed = newItemTitle.trim();
     if (!trimmed) return;
 
+    const useParsed = !keepLiteralTitle && parsedNewTask.hasTokens;
+    const finalTitle = useParsed ? parsedNewTask.cleanTitle : trimmed;
+    const finalDueDate =
+      newItemDueDate || (useParsed ? parsedNewTask.dueDate : null) || null;
+    const finalPriority =
+      newItemPriority !== "medium"
+        ? newItemPriority
+        : useParsed && parsedNewTask.priority
+          ? parsedNewTask.priority
+          : "medium";
+    const finalRecurrence =
+      newItemRecurrence !== "none"
+        ? newItemRecurrence
+        : useParsed && parsedNewTask.recurrence
+          ? parsedNewTask.recurrence
+          : "none";
+
     setIsAddingItem(true);
     const created = await createItemInList(activeList.id, {
-      title: trimmed,
+      title: finalTitle,
       notes: newItemNotes.trim() || null,
-      dueDate: newItemDueDate || null,
-      priority: newItemPriority,
-      recurrence: newItemRecurrence,
+      dueDate: finalDueDate,
+      priority: finalPriority,
+      recurrence: finalRecurrence,
     });
     setIsAddingItem(false);
 
@@ -612,13 +643,17 @@ export function WorkspaceApp({
       setNewItemRecurrence("none");
       setNewItemNotes("");
       setShowNotesField(false);
+      setKeepLiteralTitle(false);
       announce(`Added task ${created.title}`);
       addItemInputRef.current?.focus();
     }
   };
 
-  const handlePaletteQuickCapture = async (listId: string, title: string) => {
-    const created = await createItemInList(listId, { title });
+  const handlePaletteQuickCapture = async (
+    listId: string,
+    payload: QuickCapturePayload
+  ) => {
+    const created = await createItemInList(listId, payload);
     if (created) {
       const targetList = lists.find((l) => l.id === listId);
       showSuccess(
@@ -626,6 +661,52 @@ export function WorkspaceApp({
       );
     }
   };
+
+  const handleRolloverToTomorrow = useCallback(
+    async (itemsToRoll: ItemDTO[]): Promise<number> => {
+      if (itemsToRoll.length === 0) return 0;
+      const tomorrow = getTomorrowDateString();
+
+      const results = await Promise.all(
+        itemsToRoll.map(async (item) => {
+          try {
+            const res = await fetch(`/api/items/${item.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ dueDate: tomorrow }),
+            });
+            if (!res.ok) return null;
+            const data = await res.json().catch(() => null);
+            return (data?.item as ItemDTO) ?? null;
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      const updatedById = new Map<string, ItemDTO>();
+      for (const updated of results) {
+        if (updated) updatedById.set(updated.id, updated);
+      }
+
+      if (updatedById.size > 0) {
+        setLists((prev) =>
+          prev.map((l) => ({
+            ...l,
+            items: l.items.map((i) => updatedById.get(i.id) ?? i),
+          }))
+        );
+        showSuccess(
+          `Rolled ${updatedById.size} ${updatedById.size === 1 ? "task" : "tasks"} to tomorrow.`
+        );
+      } else {
+        showError("Could not reschedule tasks right now.");
+      }
+
+      return updatedById.size;
+    },
+    [showError, showSuccess]
+  );
 
   const handleToggleDone = async (item: ItemDTO) => {
     const nextDone = !item.isDone;
@@ -1337,6 +1418,7 @@ export function WorkspaceApp({
               onStartFocus={(item, listTitle) =>
                 setFocusTarget({ item, listTitle })
               }
+              onOpenShutdown={() => setShutdownOpen(true)}
             />
           ) : activeView === "overview" || !activeList ? (
             <DashboardOverview
@@ -1551,12 +1633,67 @@ export function WorkspaceApp({
                       id="add-item-input"
                       type="text"
                       value={newItemTitle}
-                      onChange={(e) => setNewItemTitle(e.target.value)}
-                      placeholder={`Capture a task in ${activeList.title}...`}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewItemTitle(val);
+                        if (!val.trim()) setKeepLiteralTitle(false);
+                      }}
+                      placeholder={`Add to ${activeList.title} (try "tomorrow !high weekly")...`}
                       maxLength={250}
                       className="block w-full bg-transparent py-2 text-sm font-medium text-ink placeholder-ink-muted focus:outline-none dark:text-[#FAF7F2] dark:placeholder-[#756F67]"
                     />
                   </div>
+
+                  {/* Live Natural-Language Parsed Preview Pills */}
+                  {parsedNewTask.hasTokens && (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ember-500/20 bg-ember-500/[0.06] px-3 py-1.5 animate-fade-in dark:border-ember-400/20 dark:bg-ember-400/10">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ember-700 dark:text-ember-300">
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          {keepLiteralTitle ? "Literal" : "Smart capture"}
+                        </span>
+                        {!keepLiteralTitle && (
+                          <>
+                            {parsedNewTask.dueDateLabel && !newItemDueDate && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-800 dark:text-amber-300">
+                                <Calendar className="h-2.5 w-2.5" aria-hidden="true" />
+                                {parsedNewTask.dueDateLabel}
+                              </span>
+                            )}
+                            {parsedNewTask.priority &&
+                              newItemPriority === "medium" && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold capitalize ${
+                                    parsedNewTask.priority === "high"
+                                      ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                      : parsedNewTask.priority === "low"
+                                        ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                        : "bg-stone-900/10 text-ink-soft dark:bg-white/10 dark:text-[#C4BDB3]"
+                                  }`}
+                                >
+                                  <Flag className="h-2.5 w-2.5" aria-hidden="true" />
+                                  {parsedNewTask.priority}
+                                </span>
+                              )}
+                            {parsedNewTask.recurrence &&
+                              newItemRecurrence === "none" && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sage-500/15 px-2 py-0.5 font-mono text-[10.5px] font-semibold capitalize text-sage-500 dark:text-sage-400">
+                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                  {parsedNewTask.recurrence}
+                                </span>
+                              )}
+                          </>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setKeepLiteralTitle((prev) => !prev)}
+                        className="font-mono text-[10px] font-semibold text-ink-soft underline hover:text-ink dark:text-[#B5AEA4] dark:hover:text-white"
+                      >
+                        {keepLiteralTitle ? "Auto-parse" : "Keep literal"}
+                      </button>
+                    </div>
+                  )}
 
                   {showNotesField && (
                     <div className="mt-2 px-1">
@@ -1899,7 +2036,17 @@ export function WorkspaceApp({
         onQuickCaptureTask={handlePaletteQuickCapture}
         onQuickCreateList={triggerQuickCreateList}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShutdown={() => setShutdownOpen(true)}
         onStartFocus={(item, listTitle) => setFocusTarget({ item, listTitle })}
+      />
+
+      {/* Evening Shutdown Daily Wrap-Up Ritual */}
+      <EveningShutdownModal
+        open={shutdownOpen}
+        lists={lists}
+        dateStamp={dateStamp}
+        onRolloverToTomorrow={handleRolloverToTomorrow}
+        onClose={() => setShutdownOpen(false)}
       />
 
       {/* Account Settings, Reminders & Data Export Modal */}
