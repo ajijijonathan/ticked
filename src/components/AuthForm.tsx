@@ -16,6 +16,7 @@ import {
   Sparkles,
   User,
 } from "lucide-react";
+import { BeeSwarmFooter } from "./BeeSwarmFooter";
 import { SkyBackdrop } from "./SkyBackdrop";
 import { TickedBrand, TickedLogo } from "./TickedLogo";
 import { PwaInstallButton } from "./PwaManager";
@@ -280,6 +281,7 @@ export function AuthForm({ mode }: AuthFormProps) {
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       <SkyBackdrop />
+      <BeeSwarmFooter />
 
       {/* Spacious Floating Top Bar */}
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 animate-fade-in sm:px-10 sm:pt-8">
