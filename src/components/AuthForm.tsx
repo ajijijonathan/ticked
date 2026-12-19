@@ -524,7 +524,7 @@ export function AuthForm({
                         autoComplete="name"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="Jonathan Ajiji"
+                        placeholder="Farooq Yonatan"
                         maxLength={80}
                         className="block w-full rounded-2xl border border-stone-900/15 bg-paper/75 py-3.5 pl-11 pr-4 text-base text-ink placeholder-ink-muted transition-all focus:border-ember-500/80 focus:bg-paper-elevated focus:outline-none focus:ring-4 focus:ring-ember-500/15 dark:border-white/15 dark:bg-white/[0.04] dark:text-[#FAF7F2] dark:placeholder-[#7A746B] dark:focus:border-ember-400/80 dark:focus:bg-white/[0.06] dark:focus:ring-ember-400/20"
                       />
