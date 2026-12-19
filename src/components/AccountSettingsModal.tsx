@@ -1,16 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  AlertCircle,
   AlertTriangle,
+  ArrowRight,
   Bell,
   BellOff,
+  CheckCircle2,
   Download,
   FileJson,
   FileSpreadsheet,
   FileText,
   KeyRound,
   Loader2,
+  Mail,
   Settings,
   User,
   X,
@@ -22,6 +27,9 @@ interface AccountSettingsModalProps {
   open: boolean;
   user: UserSummary;
   remindersEnabled: boolean;
+  verificationFallbackUrl?: string | null;
+  isResendingVerification?: boolean;
+  onResendVerification?: () => Promise<void>;
   onToggleReminders: (enable: boolean) => Promise<void>;
   onSendTestReminder: () => Promise<void>;
   onUserUpdated: (user: UserSummary) => void;
@@ -29,10 +37,22 @@ interface AccountSettingsModalProps {
   onClose: () => void;
 }
 
+function toLocalHref(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
 export function AccountSettingsModal({
   open,
   user,
   remindersEnabled,
+  verificationFallbackUrl,
+  isResendingVerification = false,
+  onResendVerification,
   onToggleReminders,
   onSendTestReminder,
   onUserUpdated,
@@ -179,9 +199,22 @@ export function AccountSettingsModal({
               >
                 Account, Reminders &amp; Export
               </h2>
-              <p className="font-mono text-[11px] text-ink-muted dark:text-[#8E877E]">
-                {user.email}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <p className="font-mono text-[11px] text-ink-muted dark:text-[#8E877E]">
+                  {user.email}
+                </p>
+                {user.emailVerified ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sage-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sage-500 dark:bg-sage-400/20 dark:text-sage-400">
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                    Verified
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-amber-400/20 dark:text-amber-300">
+                    <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                    Unverified
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <button
@@ -195,6 +228,56 @@ export function AccountSettingsModal({
         </div>
 
         <div className="mt-6 space-y-6">
+          {!user.emailVerified && onResendVerification && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 dark:border-amber-400/25 dark:bg-amber-400/10">
+              <div className="flex items-start gap-2.5">
+                <Mail
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-ink dark:text-[#FAF7F2]">
+                    Email verification pending
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-ink-soft dark:text-[#C4BDB3]">
+                    Verify your address to secure password recovery and account
+                    notifications.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    {verificationFallbackUrl && (
+                      <Link
+                        href={toLocalHref(verificationFallbackUrl)}
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1 rounded-xl bg-ember-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ember-600"
+                      >
+                        Verify now
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isResendingVerification}
+                      onClick={() => void onResendVerification()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/15 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ember-500/50 hover:text-ember-600 disabled:opacity-55 dark:border-white/15 dark:bg-white/[0.06] dark:text-[#FAF7F2] dark:hover:text-ember-300"
+                    >
+                      {isResendingVerification ? (
+                        <>
+                          <Loader2
+                            className="h-3 w-3 animate-spin"
+                            aria-hidden="true"
+                          />
+                          Sending...
+                        </>
+                      ) : (
+                        "Resend verification link"
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Profile Section */}
           <form onSubmit={handleSaveProfile} className="space-y-3">
             <h3 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">

@@ -257,9 +257,25 @@ export function AuthForm({ mode }: AuthFormProps) {
         return;
       }
 
-      showSuccess(
-        isSignup ? "Account created. Welcome to Ticked." : "Signed in."
-      );
+      if (isSignup) {
+        if (typeof data.verificationFallbackUrl === "string") {
+          try {
+            window.sessionStorage.setItem(
+              "ticked-pending-verify-url",
+              data.verificationFallbackUrl
+            );
+          } catch {
+            // Ignore storage access errors
+          }
+        }
+        showSuccess(
+          data.verificationSent
+            ? "Account created. Check your email to verify."
+            : "Account created. Verify your email from the workspace banner."
+        );
+      } else {
+        showSuccess("Signed in.");
+      }
       router.push("/");
       router.refresh();
     } catch {
@@ -565,12 +581,22 @@ export function AuthForm({ mode }: AuthFormProps) {
                   className="animate-rise-in"
                   style={{ animationDelay: "250ms" }}
                 >
-                  <label
-                    htmlFor="auth-password"
-                    className="block text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft sm:text-[13px] dark:text-[#B5AEA4]"
-                  >
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="auth-password"
+                      className="block text-xs font-semibold uppercase tracking-[0.08em] text-ink-soft sm:text-[13px] dark:text-[#B5AEA4]"
+                    >
+                      Password
+                    </label>
+                    {!isSignup && (
+                      <Link
+                        href="/forgot-password"
+                        className="text-xs font-semibold text-ember-600 transition-colors hover:text-ember-700 hover:underline dark:text-ember-400 dark:hover:text-ember-300"
+                      >
+                        Forgot password?
+                      </Link>
+                    )}
+                  </div>
                   <div className="relative mt-2">
                     <Lock
                       className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted"

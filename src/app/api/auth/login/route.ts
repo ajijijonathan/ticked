@@ -33,6 +33,7 @@ export async function POST(request: Request) {
         email: true,
         name: true,
         passwordHash: true,
+        emailVerifiedAt: true,
       },
     });
 
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
       id: userRecord.id,
       email: userRecord.email,
       name: userRecord.name,
+      emailVerified: Boolean(userRecord.emailVerifiedAt),
     };
 
     const response = NextResponse.json({ user }, { status: 200 });

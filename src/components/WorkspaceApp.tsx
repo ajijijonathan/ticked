@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
   Bell,
   Calendar,
@@ -12,7 +14,9 @@ import {
   Command,
   Flag,
   ListTodo,
+  Loader2,
   LogOut,
+  Mail,
   Menu,
   Pencil,
   Plus,
@@ -61,6 +65,16 @@ interface WorkspaceAppProps {
 
 const REMINDERS_ENABLED_KEY = "ticked-reminders-enabled";
 const REMINDERS_LAST_SENT_KEY = "ticked-reminders-last-sent";
+const PENDING_VERIFY_URL_KEY = "ticked-pending-verify-url";
+
+function toLocalHref(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
 
 function getInitials(name: string | null, email: string): string {
   if (name && name.trim().length > 0) {
@@ -131,6 +145,13 @@ export function WorkspaceApp({
   // PWA Due-Date Reminders
   const [remindersEnabled, setRemindersEnabled] = useState(false);
 
+  // Soft Email Verification Banner
+  const [verifyBannerDismissed, setVerifyBannerDismissed] = useState(false);
+  const [isResendingVerification, setIsResendingVerification] = useState(false);
+  const [verificationFallbackUrl, setVerificationFallbackUrl] = useState<
+    string | null
+  >(null);
+
   // Logout & live screen reader announcement
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -154,10 +175,18 @@ export function WorkspaceApp({
         typeof Notification !== "undefined" &&
         Notification.permission === "granted";
       setRemindersEnabled(savedReminders);
+      if (initialUser.emailVerified) {
+        window.sessionStorage.removeItem(PENDING_VERIFY_URL_KEY);
+      } else {
+        const pendingUrl = window.sessionStorage.getItem(PENDING_VERIFY_URL_KEY);
+        if (pendingUrl) {
+          setVerificationFallbackUrl(pendingUrl);
+        }
+      }
     } catch {
       setDateStamp("");
     }
-  }, []);
+  }, [initialUser.emailVerified]);
 
   const announce = useCallback((text: string) => {
     setAnnouncement("");
@@ -957,6 +986,59 @@ export function WorkspaceApp({
     }
   };
 
+  const handleResendVerification = useCallback(async () => {
+    setIsResendingVerification(true);
+    try {
+      const response = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        showError(
+          typeof data.error === "string"
+            ? data.error
+            : "Could not send verification email right now."
+        );
+        return;
+      }
+
+      if (data.alreadyVerified) {
+        setCurrentUser((prev) => ({ ...prev, emailVerified: true }));
+        setVerificationFallbackUrl(null);
+        try {
+          window.sessionStorage.removeItem(PENDING_VERIFY_URL_KEY);
+        } catch {
+          // Ignore storage access errors
+        }
+        showSuccess("Your email is already verified.");
+        return;
+      }
+
+      if (typeof data.fallbackUrl === "string") {
+        setVerificationFallbackUrl(data.fallbackUrl);
+        try {
+          window.sessionStorage.setItem(
+            PENDING_VERIFY_URL_KEY,
+            data.fallbackUrl
+          );
+        } catch {
+          // Ignore storage access errors
+        }
+      }
+
+      showSuccess(
+        typeof data.message === "string"
+          ? data.message
+          : "Verification link sent."
+      );
+    } catch {
+      showError("Network error while sending verification link.");
+    } finally {
+      setIsResendingVerification(false);
+    }
+  }, [showError, showSuccess]);
+
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
@@ -1178,6 +1260,72 @@ export function WorkspaceApp({
 
         {/* Center Main Canvas */}
         <main id="main-content" className="min-w-0 flex-1 pb-12">
+          {!currentUser.emailVerified && !verifyBannerDismissed && (
+            <div
+              role="status"
+              className="mx-auto mb-5 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 shadow-atelier-xs animate-fade-in dark:border-amber-400/25 dark:bg-amber-400/10"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300"
+                  aria-hidden="true"
+                >
+                  <Mail className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-ink dark:text-[#FAF7F2]">
+                    Verify your email address
+                  </p>
+                  <p className="truncate text-xs text-ink-soft dark:text-[#C4BDB3]">
+                    Confirm{" "}
+                    <span className="font-mono font-medium text-ink dark:text-[#FAF7F2]">
+                      {currentUser.email}
+                    </span>{" "}
+                    to keep account recovery ready.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {verificationFallbackUrl && (
+                  <Link
+                    href={toLocalHref(verificationFallbackUrl)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-ember-500 px-3 py-1.5 text-xs font-semibold text-white shadow-atelier-xs transition-colors hover:bg-ember-600"
+                  >
+                    Verify now
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  disabled={isResendingVerification}
+                  onClick={() => void handleResendVerification()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/15 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ember-500/50 hover:text-ember-600 disabled:opacity-55 dark:border-white/15 dark:bg-white/[0.06] dark:text-[#FAF7F2] dark:hover:text-ember-300"
+                >
+                  {isResendingVerification ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      Sending...
+                    </>
+                  ) : (
+                    "Resend link"
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVerifyBannerDismissed(true)}
+                  aria-label="Dismiss email verification reminder"
+                  className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-stone-900/10 hover:text-ink dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeView === "my-day" || activeView === "upcoming" ? (
             <SmartViewCanvas
               mode={activeView}
@@ -1759,6 +1907,9 @@ export function WorkspaceApp({
         open={settingsOpen}
         user={currentUser}
         remindersEnabled={remindersEnabled}
+        verificationFallbackUrl={verificationFallbackUrl}
+        isResendingVerification={isResendingVerification}
+        onResendVerification={handleResendVerification}
         onToggleReminders={handleToggleReminders}
         onSendTestReminder={() => showDueNotification(true)}
         onUserUpdated={(updated) => setCurrentUser(updated)}

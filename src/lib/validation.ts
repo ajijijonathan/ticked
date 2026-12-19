@@ -236,3 +236,24 @@ export const updateAccountSchema = z
 export const deleteAccountSchema = z.object({
   password: z.string().min(1, "Password is required to delete your account"),
 });
+
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email is required")
+    .email("Please enter a valid email address")
+    .transform((v) => v.toLowerCase()),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(10, "Invalid or missing reset token"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be 128 characters or fewer"),
+});
+
+export const verifyEmailSchema = z.object({
+  token: z.string().trim().min(10, "Invalid or missing verification token"),
+});

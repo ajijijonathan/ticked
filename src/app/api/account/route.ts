@@ -73,10 +73,20 @@ export async function PATCH(request: Request) {
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: updateData,
-      select: { id: true, email: true, name: true },
+      select: { id: true, email: true, name: true, emailVerifiedAt: true },
     });
 
-    return NextResponse.json({ user: updated }, { status: 200 });
+    return NextResponse.json(
+      {
+        user: {
+          id: updated.id,
+          email: updated.email,
+          name: updated.name,
+          emailVerified: Boolean(updated.emailVerifiedAt),
+        },
+      },
+      { status: 200 }
+    );
   } catch (error) {
     console.error("PATCH /api/account error:", error);
     return NextResponse.json(

@@ -1,7 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { attachSessionCookie, hashPassword } from "@/lib/auth";
+import { getRequestOrigin, sendVerificationEmail } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
+import { createAuthToken } from "@/lib/tokens";
 import { signupSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
@@ -41,7 +43,7 @@ export async function POST(request: Request) {
 
     const passwordHash = await hashPassword(password);
 
-    const user = await prisma.user.create({
+    const created = await prisma.user.create({
       data: {
         email,
         name: name ?? null,
@@ -51,10 +53,42 @@ export async function POST(request: Request) {
         id: true,
         email: true,
         name: true,
+        emailVerifiedAt: true,
       },
     });
 
-    const response = NextResponse.json({ user }, { status: 201 });
+    // Generate email verification token & dispatch email (never block signup if email delivery hiccups)
+    let verificationSent = false;
+    let verificationFallbackUrl: string | undefined;
+    try {
+      const rawToken = await createAuthToken(created.id, "email_verification");
+      const verifyUrl = `${getRequestOrigin(request)}/verify-email?token=${encodeURIComponent(rawToken)}`;
+      const delivery = await sendVerificationEmail({
+        to: created.email,
+        name: created.name,
+        verifyUrl,
+      });
+      verificationSent = delivery.sent;
+      verificationFallbackUrl = delivery.fallbackUrl;
+    } catch (emailError) {
+      console.error("Failed to dispatch signup verification email:", emailError);
+    }
+
+    const user = {
+      id: created.id,
+      email: created.email,
+      name: created.name,
+      emailVerified: Boolean(created.emailVerifiedAt),
+    };
+
+    const response = NextResponse.json(
+      {
+        user,
+        verificationSent,
+        ...(verificationFallbackUrl ? { verificationFallbackUrl } : {}),
+      },
+      { status: 201 }
+    );
     await attachSessionCookie(response, user);
     return response;
   } catch (error) {

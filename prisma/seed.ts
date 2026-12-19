@@ -20,11 +20,13 @@ async function main() {
     update: {
       name: "Test User",
       passwordHash,
+      emailVerifiedAt: new Date(),
     },
     create: {
       email: testEmail,
       name: "Test User",
       passwordHash,
+      emailVerifiedAt: new Date(),
     },
   });
 
@@ -123,11 +125,13 @@ async function main() {
     update: {
       name: "Isolated Tenant",
       passwordHash: secondHash,
+      emailVerifiedAt: new Date(),
     },
     create: {
       email: secondEmail,
       name: "Isolated Tenant",
       passwordHash: secondHash,
+      emailVerifiedAt: new Date(),
     },
   });
 

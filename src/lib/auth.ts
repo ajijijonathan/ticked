@@ -71,8 +71,16 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
       id: true,
       email: true,
       name: true,
+      emailVerifiedAt: true,
     },
   });
 
-  return user;
+  if (!user) return null;
+
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    emailVerified: Boolean(user.emailVerifiedAt),
+  };
 }
