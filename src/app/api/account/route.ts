@@ -1,0 +1,143 @@
+import { NextResponse } from "next/server";
+import {
+  clearSessionCookie,
+  getCurrentUser,
+  hashPassword,
+  verifyPassword,
+} from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { deleteAccountSchema, updateAccountSchema } from "@/lib/validation";
+
+export async function PATCH(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Invalid request payload" },
+        { status: 400 }
+      );
+    }
+
+    const parsed = updateAccountSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid account update" },
+        { status: 400 }
+      );
+    }
+
+    const updateData: { name?: string | null; passwordHash?: string } = {};
+
+    if (parsed.data.name !== undefined) {
+      updateData.name =
+        parsed.data.name && parsed.data.name.length > 0
+          ? parsed.data.name
+          : null;
+    }
+
+    if (parsed.data.newPassword !== undefined) {
+      if (!parsed.data.currentPassword) {
+        return NextResponse.json(
+          { error: "Current password is required to set a new password" },
+          { status: 400 }
+        );
+      }
+
+      const record = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { passwordHash: true },
+      });
+
+      const valid = await verifyPassword(
+        parsed.data.currentPassword,
+        record?.passwordHash
+      );
+      if (!valid) {
+        return NextResponse.json(
+          { error: "Current password is incorrect" },
+          { status: 401 }
+        );
+      }
+
+      updateData.passwordHash = await hashPassword(parsed.data.newPassword);
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: updateData,
+      select: { id: true, email: true, name: true },
+    });
+
+    return NextResponse.json({ user: updated }, { status: 200 });
+  } catch (error) {
+    console.error("PATCH /api/account error:", error);
+    return NextResponse.json(
+      { error: "Failed to update account settings" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Invalid request payload" },
+        { status: 400 }
+      );
+    }
+
+    const parsed = deleteAccountSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Password is required" },
+        { status: 400 }
+      );
+    }
+
+    const record = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { passwordHash: true },
+    });
+
+    const valid = await verifyPassword(
+      parsed.data.password,
+      record?.passwordHash
+    );
+    if (!valid) {
+      return NextResponse.json(
+        { error: "Incorrect password. Account was not deleted." },
+        { status: 401 }
+      );
+    }
+
+    await prisma.user.delete({ where: { id: user.id } });
+
+    const response = NextResponse.json({ deleted: true }, { status: 200 });
+    clearSessionCookie(response);
+    return response;
+  } catch (error) {
+    console.error("DELETE /api/account error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete account" },
+      { status: 500 }
+    );
+  }
+}

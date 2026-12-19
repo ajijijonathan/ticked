@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import {
+  fetchAccessibleLists,
+  LIST_WITH_DETAILS_INCLUDE,
+  serializeList,
+} from "@/lib/list-access";
 import { prisma } from "@/lib/prisma";
 import { createListSchema } from "@/lib/validation";
 
@@ -13,17 +18,7 @@ export async function GET() {
       );
     }
 
-    const lists = await prisma.list.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "asc" },
-      include: {
-        items: {
-          where: { userId: user.id },
-          orderBy: [{ isDone: "asc" }, { createdAt: "desc" }],
-        },
-      },
-    });
-
+    const lists = await fetchAccessibleLists(user.id);
     return NextResponse.json({ lists }, { status: 200 });
   } catch (error) {
     console.error("GET /api/lists error:", error);
@@ -60,18 +55,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const list = await prisma.list.create({
+    const created = await prisma.list.create({
       data: {
         title: parsed.data.title,
         color: parsed.data.color,
         userId: user.id,
       },
-      include: {
-        items: true,
-      },
+      include: LIST_WITH_DETAILS_INCLUDE,
     });
 
-    return NextResponse.json({ list }, { status: 201 });
+    return NextResponse.json(
+      { list: serializeList(created, user.id) },
+      { status: 201 }
+    );
   } catch (error) {
     console.error("POST /api/lists error:", error);
     return NextResponse.json(

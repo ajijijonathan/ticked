@@ -5,41 +5,62 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowUpDown,
+  Bell,
   Calendar,
   CheckCircle2,
+  Command,
+  Flag,
   ListTodo,
   LogOut,
   Menu,
   Pencil,
   Plus,
+  Repeat,
   Search,
+  Settings,
   StickyNote,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
-import { getDueStatus } from "@/lib/dates";
-import type {
-  ItemDTO,
-  ListWithItemsDTO,
-  StatusFilter,
-  UserSummary,
+import { getDueStatus, getTodayDateString } from "@/lib/dates";
+import {
+  PRIORITY_WEIGHT,
+  type ItemDTO,
+  type ListShareDTO,
+  type ListWithItemsDTO,
+  type Priority,
+  type Recurrence,
+  type SortMode,
+  type StatusFilter,
+  type SubtaskDTO,
+  type UserSummary,
+  type WorkspaceView,
 } from "@/lib/types";
+import { AccountSettingsModal } from "./AccountSettingsModal";
 import { AmbientCanvas } from "./AmbientCanvas";
+import { CommandPalette } from "./CommandPalette";
 import { ConfirmModal } from "./ConfirmModal";
 import { DashboardOverview } from "./DashboardOverview";
-import { FocusRail } from "./FocusRail";
-import { TickedBrand } from "./TickedLogo";
+import { FocusRail, type FocusTarget } from "./FocusRail";
 import { ItemRow } from "./ItemRow";
 import { ListSidebar } from "./ListSidebar";
 import { PwaInstallButton } from "./PwaManager";
 import { RadialProgress } from "./RadialProgress";
+import { ShareListModal } from "./ShareListModal";
+import { SmartViewCanvas } from "./SmartViewCanvas";
 import { ThemeToggle } from "./ThemeProvider";
+import { TickedBrand } from "./TickedLogo";
 import { useToast } from "./ToastProvider";
 
 interface WorkspaceAppProps {
   user: UserSummary;
   initialLists: ListWithItemsDTO[];
 }
+
+const REMINDERS_ENABLED_KEY = "ticked-reminders-enabled";
+const REMINDERS_LAST_SENT_KEY = "ticked-reminders-last-sent";
 
 function getInitials(name: string | null, email: string): string {
   if (name && name.trim().length > 0) {
@@ -58,34 +79,57 @@ function getTimeGreeting(): string {
   return "Good evening";
 }
 
-export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
+export function WorkspaceApp({
+  user: initialUser,
+  initialLists,
+}: WorkspaceAppProps) {
   const router = useRouter();
   const { showError, showSuccess } = useToast();
 
+  const [currentUser, setCurrentUser] = useState<UserSummary>(initialUser);
   const [lists, setLists] = useState<ListWithItemsDTO[]>(initialLists);
-  const [activeView, setActiveView] = useState<"overview" | "list">("overview");
+  const [activeView, setActiveView] = useState<WorkspaceView>("overview");
   const [activeListId, setActiveListId] = useState<string | null>(
     initialLists[0]?.id ?? null
   );
   const [createTrigger, setCreateTrigger] = useState(0);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [sortMode, setSortMode] = useState<SortMode>("manual");
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Add item form state
   const [newItemTitle, setNewItemTitle] = useState("");
   const [newItemDueDate, setNewItemDueDate] = useState("");
+  const [newItemPriority, setNewItemPriority] = useState<Priority>("medium");
+  const [newItemRecurrence, setNewItemRecurrence] =
+    useState<Recurrence>("none");
   const [newItemNotes, setNewItemNotes] = useState("");
   const [showNotesField, setShowNotesField] = useState(false);
   const [isAddingItem, setIsAddingItem] = useState(false);
+
+  // Drag-and-drop state
+  const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
+  const [dragOverItemId, setDragOverItemId] = useState<string | null>(null);
 
   // Header inline rename state
   const [isRenamingHeader, setIsRenamingHeader] = useState(false);
   const [headerTitleDraft, setHeaderTitleDraft] = useState("");
 
-  // Delete confirmation modal state
-  const [listToDelete, setListToDelete] = useState<ListWithItemsDTO | null>(null);
+  // Modals & Overlays
+  const [listToDelete, setListToDelete] = useState<ListWithItemsDTO | null>(
+    null
+  );
   const [isDeletingList, setIsDeletingList] = useState(false);
+  const [shareModalListId, setShareModalListId] = useState<string | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Focus Timer target
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+
+  // PWA Due-Date Reminders
+  const [remindersEnabled, setRemindersEnabled] = useState(false);
 
   // Logout & live screen reader announcement
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -105,6 +149,11 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
           day: "numeric",
         }).format(new Date())
       );
+      const savedReminders =
+        window.localStorage.getItem(REMINDERS_ENABLED_KEY) === "true" &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted";
+      setRemindersEnabled(savedReminders);
     } catch {
       setDateStamp("");
     }
@@ -120,6 +169,11 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     [lists, activeListId]
   );
 
+  const shareModalList = useMemo(
+    () => lists.find((l) => l.id === shareModalListId) ?? null,
+    [lists, shareModalListId]
+  );
+
   const openList = useCallback((id: string) => {
     setActiveListId(id);
     setActiveView("list");
@@ -128,8 +182,8 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     setMobileMenuOpen(false);
   }, []);
 
-  const openOverview = useCallback(() => {
-    setActiveView("overview");
+  const openSmartView = useCallback((view: Exclude<WorkspaceView, "list">) => {
+    setActiveView(view);
     setIsRenamingHeader(false);
     setMobileMenuOpen(false);
   }, []);
@@ -141,9 +195,14 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     }
   }, []);
 
-  // Keyboard shortcuts: "/" focuses add item input (in list view), Escape closes mobile drawer
+  // Global keyboard shortcuts: Ctrl/Cmd+K for Command Palette, "/" for quick capture, Esc for drawer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
       if (e.key === "Escape" && mobileMenuOpen) {
         setMobileMenuOpen(false);
         return;
@@ -153,8 +212,11 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
+        !commandPaletteOpen &&
+        !settingsOpen &&
         document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
+        document.activeElement?.tagName !== "TEXTAREA" &&
+        document.activeElement?.tagName !== "SELECT"
       ) {
         if (activeView === "list") {
           e.preventDefault();
@@ -164,23 +226,119 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileMenuOpen, activeView]);
+  }, [mobileMenuOpen, activeView, commandPaletteOpen, settingsOpen]);
 
   const workspaceTotals = useMemo(() => {
     let open = 0;
     let overdue = 0;
+    let dueToday = 0;
     for (const list of lists) {
       for (const item of list.items) {
         if (!item.isDone) {
           open += 1;
-          if (getDueStatus(item.dueDate, false) === "overdue") {
-            overdue += 1;
-          }
+          const status = getDueStatus(item.dueDate, false);
+          if (status === "overdue") overdue += 1;
+          else if (status === "today") dueToday += 1;
         }
       }
     }
-    return { open, overdue };
+    return { open, overdue, dueToday };
   }, [lists]);
+
+  // --- PWA Due-Date Reminder Delivery ---
+  const showDueNotification = useCallback(
+    async (force = false) => {
+      if (typeof Notification === "undefined") {
+        if (force) showError("This browser does not support notifications.");
+        return;
+      }
+      if (Notification.permission !== "granted") {
+        if (force) showError("Notification permission is not granted.");
+        return;
+      }
+
+      const todayKey = getTodayDateString();
+      if (!force) {
+        const lastSent = window.localStorage.getItem(REMINDERS_LAST_SENT_KEY);
+        if (lastSent === todayKey) return;
+      }
+
+      const urgentCount = workspaceTotals.overdue + workspaceTotals.dueToday;
+      if (urgentCount === 0 && !force) return;
+
+      const title =
+        urgentCount > 0
+          ? `Ticked · ${urgentCount} ${urgentCount === 1 ? "task" : "tasks"} need attention`
+          : "Ticked · All clear today";
+      const body =
+        urgentCount > 0
+          ? `${workspaceTotals.overdue} overdue · ${workspaceTotals.dueToday} due today across your collections.`
+          : "You have no overdue or due-today tasks right now.";
+
+      try {
+        if ("serviceWorker" in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && "showNotification" in reg) {
+            await reg.showNotification(title, {
+              body,
+              icon: "/icons/icon-192.png",
+              badge: "/icons/icon-192.png",
+              tag: "ticked-daily-reminder",
+            });
+            window.localStorage.setItem(REMINDERS_LAST_SENT_KEY, todayKey);
+            if (force) showSuccess("Reminder notification sent.");
+            return;
+          }
+        }
+        new Notification(title, { body, icon: "/icons/icon-192.png" });
+        window.localStorage.setItem(REMINDERS_LAST_SENT_KEY, todayKey);
+        if (force) showSuccess("Reminder notification sent.");
+      } catch {
+        if (force) showError("Could not display browser notification.");
+      }
+    },
+    [workspaceTotals.overdue, workspaceTotals.dueToday, showError, showSuccess]
+  );
+
+  // Trigger daily due-date notification once per day when enabled
+  useEffect(() => {
+    if (!remindersEnabled) return;
+    const timer = window.setTimeout(() => {
+      void showDueNotification(false);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [remindersEnabled, showDueNotification]);
+
+  const handleToggleReminders = async (enable: boolean) => {
+    if (!enable) {
+      setRemindersEnabled(false);
+      window.localStorage.setItem(REMINDERS_ENABLED_KEY, "false");
+      showSuccess("Due-date reminders disabled.");
+      return;
+    }
+
+    if (typeof Notification === "undefined") {
+      showError("Your browser does not support desktop/PWA notifications.");
+      return;
+    }
+
+    const permission =
+      Notification.permission === "granted"
+        ? "granted"
+        : await Notification.requestPermission();
+
+    if (permission !== "granted") {
+      showError("Notification permission was denied in your browser.");
+      setRemindersEnabled(false);
+      window.localStorage.setItem(REMINDERS_ENABLED_KEY, "false");
+      return;
+    }
+
+    setRemindersEnabled(true);
+    window.localStorage.setItem(REMINDERS_ENABLED_KEY, "true");
+    showSuccess("Due-date reminders enabled.");
+    await showDueNotification(true);
+  };
 
   const activeStats = useMemo(() => {
     if (!activeList) {
@@ -204,19 +362,58 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     return { all, open, done, overdue, pct };
   }, [activeList]);
 
-  const filteredItems = useMemo(() => {
+  const filteredAndSortedItems = useMemo(() => {
     if (!activeList) return [];
     const q = searchQuery.trim().toLowerCase();
-    return activeList.items.filter((item) => {
+    const filtered = activeList.items.filter((item) => {
       if (statusFilter === "open" && item.isDone) return false;
       if (statusFilter === "done" && !item.isDone) return false;
       if (q) {
-        const hay = `${item.title} ${item.notes ?? ""}`.toLowerCase();
+        const subText = item.subtasks.map((s) => s.title).join(" ");
+        const hay = `${item.title} ${item.notes ?? ""} ${subText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [activeList, statusFilter, searchQuery]);
+
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      // Keep open tasks above done tasks in "all" mode
+      if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
+
+      if (sortMode === "priority") {
+        const pDiff = PRIORITY_WEIGHT[b.priority] - PRIORITY_WEIGHT[a.priority];
+        if (pDiff !== 0) return pDiff;
+        return a.position - b.position;
+      }
+      if (sortMode === "dueDate") {
+        if (a.dueDate && !b.dueDate) return -1;
+        if (!a.dueDate && b.dueDate) return 1;
+        if (a.dueDate && b.dueDate) {
+          const cmp = a.dueDate.localeCompare(b.dueDate);
+          if (cmp !== 0) return cmp;
+        }
+        return PRIORITY_WEIGHT[b.priority] - PRIORITY_WEIGHT[a.priority];
+      }
+      if (sortMode === "newest") {
+        return b.createdAt.localeCompare(a.createdAt);
+      }
+      // Manual drag-and-drop order
+      if (a.position !== b.position) return a.position - b.position;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+
+    return sorted;
+  }, [activeList, statusFilter, searchQuery, sortMode]);
+
+  const canEditActiveList = Boolean(
+    activeList && activeList.accessRole !== "viewer"
+  );
+  const canReorderActiveList =
+    canEditActiveList &&
+    sortMode === "manual" &&
+    searchQuery.trim().length === 0 &&
+    statusFilter !== "done";
 
   // --- List CRUD ---
   const handleCreateList = async (
@@ -310,59 +507,110 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     }
   };
 
-  // --- Item CRUD ---
-  const handleAddItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeList) return;
-    const trimmed = newItemTitle.trim();
-    if (!trimmed) return;
+  // --- Share Updates ---
+  const handleSharesUpdated = (listId: string, shares: ListShareDTO[]) => {
+    setLists((prev) =>
+      prev.map((l) => (l.id === listId ? { ...l, shares } : l))
+    );
+  };
 
-    setIsAddingItem(true);
+  const handleLeftSharedList = (listId: string) => {
+    const remaining = lists.filter((l) => l.id !== listId);
+    setLists(remaining);
+    if (activeListId === listId) {
+      setActiveListId(remaining[0]?.id ?? null);
+      setActiveView("overview");
+    }
+  };
+
+  // --- Item CRUD + Quick Capture + Undo + Recurrence ---
+  const createItemInList = async (
+    listId: string,
+    payload: {
+      title: string;
+      notes?: string | null;
+      dueDate?: string | null;
+      priority?: Priority;
+      recurrence?: Recurrence;
+      isDone?: boolean;
+      subtasks?: Array<{ title: string; isDone: boolean }>;
+    }
+  ): Promise<ItemDTO | null> => {
     try {
-      const res = await fetch(`/api/lists/${activeList.id}/items`, {
+      const res = await fetch(`/api/lists/${listId}/items`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: trimmed,
-          notes: newItemNotes.trim() || null,
-          dueDate: newItemDueDate || null,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showError(data.error ?? "Failed to add item.");
-        setIsAddingItem(false);
-        return;
+        return null;
       }
-
       const created: ItemDTO = data.item;
       setLists((prev) =>
         prev.map((l) =>
-          l.id === activeList.id ? { ...l, items: [created, ...l.items] } : l
+          l.id === listId ? { ...l, items: [created, ...l.items] } : l
         )
       );
-      setNewItemTitle("");
-      setNewItemDueDate("");
-      setNewItemNotes("");
-      setShowNotesField(false);
-      setIsAddingItem(false);
-      announce(`Added task ${created.title}`);
-      addItemInputRef.current?.focus();
+      return created;
     } catch {
       showError("Network error while adding item.");
-      setIsAddingItem(false);
+      return null;
+    }
+  };
+
+  const handleAddItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeList || !canEditActiveList) return;
+    const trimmed = newItemTitle.trim();
+    if (!trimmed) return;
+
+    setIsAddingItem(true);
+    const created = await createItemInList(activeList.id, {
+      title: trimmed,
+      notes: newItemNotes.trim() || null,
+      dueDate: newItemDueDate || null,
+      priority: newItemPriority,
+      recurrence: newItemRecurrence,
+    });
+    setIsAddingItem(false);
+
+    if (created) {
+      setNewItemTitle("");
+      setNewItemDueDate("");
+      setNewItemPriority("medium");
+      setNewItemRecurrence("none");
+      setNewItemNotes("");
+      setShowNotesField(false);
+      announce(`Added task ${created.title}`);
+      addItemInputRef.current?.focus();
+    }
+  };
+
+  const handlePaletteQuickCapture = async (listId: string, title: string) => {
+    const created = await createItemInList(listId, { title });
+    if (created) {
+      const targetList = lists.find((l) => l.id === listId);
+      showSuccess(
+        `Added "${created.title}"${targetList ? ` to ${targetList.title}` : ""}.`
+      );
     }
   };
 
   const handleToggleDone = async (item: ItemDTO) => {
     const nextDone = !item.isDone;
+    const optimisticCompletedAt = nextDone ? new Date().toISOString() : null;
+
     setLists((prev) =>
       prev.map((l) =>
         l.id === item.listId
           ? {
               ...l,
               items: l.items.map((i) =>
-                i.id === item.id ? { ...i, isDone: nextDone } : i
+                i.id === item.id
+                  ? { ...i, isDone: nextDone, completedAt: optimisticCompletedAt }
+                  : i
               ),
             }
           : l
@@ -380,16 +628,28 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
         throw new Error(data.error ?? "Failed to update task status.");
       }
       const updated: ItemDTO = data.item;
+      const nextItem: ItemDTO | null = data.nextItem ?? null;
+
       setLists((prev) =>
         prev.map((l) =>
           l.id === item.listId
             ? {
                 ...l,
-                items: l.items.map((i) => (i.id === item.id ? updated : i)),
+                items: [
+                  ...(nextItem ? [nextItem] : []),
+                  ...l.items.map((i) => (i.id === item.id ? updated : i)),
+                ],
               }
             : l
         )
       );
+
+      if (nextItem) {
+        showSuccess(
+          `Completed! Scheduled next ${nextItem.recurrence} occurrence.`
+        );
+      }
+
       announce(
         nextDone
           ? `Marked "${item.title}" as done`
@@ -402,7 +662,9 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
             ? {
                 ...l,
                 items: l.items.map((i) =>
-                  i.id === item.id ? { ...i, isDone: item.isDone } : i
+                  i.id === item.id
+                    ? { ...i, isDone: item.isDone, completedAt: item.completedAt }
+                    : i
                 ),
               }
             : l
@@ -416,7 +678,13 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
 
   const handleUpdateItem = async (
     itemId: string,
-    updates: { title: string; notes: string | null; dueDate: string | null }
+    updates: {
+      title: string;
+      notes: string | null;
+      dueDate: string | null;
+      priority: Priority;
+      recurrence: Recurrence;
+    }
   ): Promise<boolean> => {
     try {
       const res = await fetch(`/api/items/${itemId}`, {
@@ -458,6 +726,10 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
       )
     );
 
+    if (focusTarget?.item.id === item.id) {
+      setFocusTarget(null);
+    }
+
     try {
       const res = await fetch(`/api/items/${item.id}`, {
         method: "DELETE",
@@ -466,7 +738,33 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
       if (!res.ok) {
         throw new Error(data.error ?? "Failed to delete item.");
       }
+
       announce(`Deleted task ${item.title}`);
+
+      // 5-second Undo Toast restoring the task + its subtasks cleanly
+      showSuccess(`Deleted "${item.title}"`, {
+        durationMs: 5500,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            const restored = await createItemInList(item.listId, {
+              title: item.title,
+              notes: item.notes,
+              dueDate: item.dueDate,
+              priority: item.priority,
+              recurrence: item.recurrence,
+              isDone: item.isDone,
+              subtasks: item.subtasks.map((s) => ({
+                title: s.title,
+                isDone: s.isDone,
+              })),
+            });
+            if (restored) {
+              showSuccess(`Restored "${restored.title}".`);
+            }
+          },
+        },
+      });
     } catch (err) {
       setLists((prev) =>
         prev.map((l) =>
@@ -476,6 +774,186 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
         )
       );
       showError(err instanceof Error ? err.message : "Could not delete item.");
+    }
+  };
+
+  // --- Drag-and-Drop Reorder ---
+  const handleDropReorder = async (targetItemId: string) => {
+    if (
+      !activeList ||
+      !draggingItemId ||
+      draggingItemId === targetItemId ||
+      !canReorderActiveList
+    ) {
+      setDraggingItemId(null);
+      setDragOverItemId(null);
+      return;
+    }
+
+    const currentOrdered = [...filteredAndSortedItems];
+    const fromIdx = currentOrdered.findIndex((i) => i.id === draggingItemId);
+    const toIdx = currentOrdered.findIndex((i) => i.id === targetItemId);
+    if (fromIdx === -1 || toIdx === -1) {
+      setDraggingItemId(null);
+      setDragOverItemId(null);
+      return;
+    }
+
+    const [moved] = currentOrdered.splice(fromIdx, 1);
+    currentOrdered.splice(toIdx, 0, moved);
+
+    // Compute new sequential positions across the whole list
+    const remainingIds = activeList.items
+      .filter((i) => !currentOrdered.some((c) => c.id === i.id))
+      .map((i) => i.id);
+    const finalOrderIds = [...currentOrdered.map((i) => i.id), ...remainingIds];
+    const posMap = new Map(finalOrderIds.map((id, idx) => [id, idx]));
+
+    setLists((prev) =>
+      prev.map((l) =>
+        l.id === activeList.id
+          ? {
+              ...l,
+              items: l.items.map((i) => ({
+                ...i,
+                position: posMap.get(i.id) ?? i.position,
+              })),
+            }
+          : l
+      )
+    );
+
+    setDraggingItemId(null);
+    setDragOverItemId(null);
+
+    try {
+      const res = await fetch(`/api/lists/${activeList.id}/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemIds: finalOrderIds }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showError(data.error ?? "Could not save task order.");
+      }
+    } catch {
+      showError("Network error while saving task order.");
+    }
+  };
+
+  // --- Subtasks CRUD ---
+  const handleAddSubtask = async (
+    itemId: string,
+    title: string
+  ): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/items/${itemId}/subtasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showError(data.error ?? "Failed to add subtask.");
+        return false;
+      }
+      const created: SubtaskDTO = data.subtask;
+      setLists((prev) =>
+        prev.map((l) => ({
+          ...l,
+          items: l.items.map((i) =>
+            i.id === itemId ? { ...i, subtasks: [...i.subtasks, created] } : i
+          ),
+        }))
+      );
+      return true;
+    } catch {
+      showError("Network error while adding subtask.");
+      return false;
+    }
+  };
+
+  const handleToggleSubtask = async (itemId: string, subtask: SubtaskDTO) => {
+    const nextDone = !subtask.isDone;
+    setLists((prev) =>
+      prev.map((l) => ({
+        ...l,
+        items: l.items.map((i) =>
+          i.id === itemId
+            ? {
+                ...i,
+                subtasks: i.subtasks.map((s) =>
+                  s.id === subtask.id ? { ...s, isDone: nextDone } : s
+                ),
+              }
+            : i
+        ),
+      }))
+    );
+
+    try {
+      const res = await fetch(`/api/subtasks/${subtask.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isDone: nextDone }),
+      });
+      if (!res.ok) {
+        throw new Error("Failed to update subtask.");
+      }
+    } catch {
+      setLists((prev) =>
+        prev.map((l) => ({
+          ...l,
+          items: l.items.map((i) =>
+            i.id === itemId
+              ? {
+                  ...i,
+                  subtasks: i.subtasks.map((s) =>
+                    s.id === subtask.id ? { ...s, isDone: subtask.isDone } : s
+                  ),
+                }
+              : i
+          ),
+        }))
+      );
+      showError("Could not update subtask.");
+    }
+  };
+
+  const handleDeleteSubtask = async (itemId: string, subtaskId: string) => {
+    let removed: SubtaskDTO | undefined;
+    setLists((prev) =>
+      prev.map((l) => ({
+        ...l,
+        items: l.items.map((i) => {
+          if (i.id !== itemId) return i;
+          removed = i.subtasks.find((s) => s.id === subtaskId);
+          return {
+            ...i,
+            subtasks: i.subtasks.filter((s) => s.id !== subtaskId),
+          };
+        }),
+      }))
+    );
+
+    try {
+      const res = await fetch(`/api/subtasks/${subtaskId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Failed to delete subtask.");
+    } catch {
+      if (removed) {
+        const sub = removed;
+        setLists((prev) =>
+          prev.map((l) => ({
+            ...l,
+            items: l.items.map((i) =>
+              i.id === itemId ? { ...i, subtasks: [...i.subtasks, sub] } : i
+            ),
+          }))
+        );
+      }
+      showError("Could not delete subtask.");
     }
   };
 
@@ -502,9 +980,9 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
     if (ok) setIsRenamingHeader(false);
   };
 
-  const userInitials = getInitials(user.name, user.email);
+  const userInitials = getInitials(currentUser.name, currentUser.email);
   const firstName =
-    user.name?.trim().split(/\s+/)[0] || user.email.split("@")[0];
+    currentUser.name?.trim().split(/\s+/)[0] || currentUser.email.split("@")[0];
   const reactiveAmbientColor =
     activeView === "list" && activeList ? activeList.color : undefined;
 
@@ -534,7 +1012,7 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
 
             <button
               type="button"
-              onClick={openOverview}
+              onClick={() => openSmartView("overview")}
               className="group flex items-center text-left transition-opacity hover:opacity-90"
             >
               <TickedBrand size="sm" />
@@ -550,26 +1028,62 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
               </span>
 
               {workspaceTotals.overdue > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-ember-500/25 bg-ember-500/[0.1] px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-ember-700 dark:text-ember-300">
+                <button
+                  type="button"
+                  onClick={() => openSmartView("my-day")}
+                  className="inline-flex items-center gap-1 rounded-full border border-ember-500/25 bg-ember-500/[0.1] px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-ember-700 transition-colors hover:bg-ember-500/20 dark:text-ember-300"
+                >
                   <AlertCircle className="h-3 w-3" aria-hidden="true" />
                   {workspaceTotals.overdue} overdue
-                </span>
+                </button>
               )}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-2 rounded-full border border-stone-900/[0.08] bg-paper-elevated/85 py-1 pl-1.5 pr-3 shadow-atelier-xs sm:flex dark:border-white/[0.08] dark:bg-white/[0.04]">
+            {/* Command Palette Trigger */}
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              aria-label="Open command palette (Ctrl+K)"
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-stone-900/10 bg-paper-elevated px-2.5 text-xs font-medium text-ink-soft shadow-atelier-xs transition-all hover:border-ember-500/40 hover:text-ink sm:px-3 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden lg:inline">Search or capture...</span>
+              <kbd className="hidden items-center gap-0.5 rounded-md border border-stone-900/15 bg-paper px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted sm:inline-flex dark:border-white/15 dark:bg-white/[0.05] dark:text-[#9C958B]">
+                <Command className="h-2.5 w-2.5" aria-hidden="true" />K
+              </kbd>
+            </button>
+
+            {/* Account Settings / Export / Reminders Button */}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title="Account settings, reminders & export"
+              aria-label="Open account settings, reminders, and export"
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-stone-900/[0.08] bg-paper-elevated/85 px-2 py-1 shadow-atelier-xs transition-all hover:border-ember-500/40 sm:pl-1.5 sm:pr-3 dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:border-ember-400/40"
+            >
               <span
                 aria-hidden="true"
                 className="flex h-6 w-6 items-center justify-center rounded-full bg-ember-500 text-[10px] font-bold text-white"
               >
                 {userInitials}
               </span>
-              <span className="max-w-[140px] truncate text-xs font-medium text-ink dark:text-[#E5DFD5]">
-                {user.name ?? user.email}
+              <span className="hidden max-w-[120px] truncate text-xs font-medium text-ink sm:inline dark:text-[#E5DFD5]">
+                {currentUser.name ?? currentUser.email}
               </span>
-            </div>
+              {remindersEnabled ? (
+                <Bell
+                  className="hidden h-3 w-3 text-sage-500 sm:inline dark:text-sage-400"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Settings
+                  className="hidden h-3 w-3 text-ink-muted sm:inline"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
 
             <PwaInstallButton />
             <ThemeToggle />
@@ -602,11 +1116,12 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
             activeView={activeView}
             activeListId={activeListId}
             createTrigger={createTrigger}
-            onSelectOverview={openOverview}
+            onSelectView={openSmartView}
             onSelectList={openList}
             onCreateList={handleCreateList}
             onRenameList={handleRenameList}
             onRequestDeleteList={(list) => setListToDelete(list)}
+            onRequestShareList={(list) => setShareModalListId(list.id)}
           />
         </aside>
 
@@ -643,13 +1158,17 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
                   activeView={activeView}
                   activeListId={activeListId}
                   createTrigger={createTrigger}
-                  onSelectOverview={openOverview}
+                  onSelectView={openSmartView}
                   onSelectList={openList}
                   onCreateList={handleCreateList}
                   onRenameList={handleRenameList}
                   onRequestDeleteList={(list) => {
                     setMobileMenuOpen(false);
                     setListToDelete(list);
+                  }}
+                  onRequestShareList={(list) => {
+                    setMobileMenuOpen(false);
+                    setShareModalListId(list.id);
                   }}
                 />
               </div>
@@ -659,13 +1178,26 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
 
         {/* Center Main Canvas */}
         <main id="main-content" className="min-w-0 flex-1 pb-12">
-          {activeView === "overview" || !activeList ? (
+          {activeView === "my-day" || activeView === "upcoming" ? (
+            <SmartViewCanvas
+              mode={activeView}
+              lists={lists}
+              dateStamp={dateStamp}
+              focusedItemId={focusTarget?.item.id ?? null}
+              onSelectList={openList}
+              onToggleDone={handleToggleDone}
+              onStartFocus={(item, listTitle) =>
+                setFocusTarget({ item, listTitle })
+              }
+            />
+          ) : activeView === "overview" || !activeList ? (
             <DashboardOverview
               firstName={firstName}
               greeting={greeting}
               dateStamp={dateStamp}
               lists={lists}
               onSelectList={openList}
+              onSelectView={openSmartView}
               onToggleDone={handleToggleDone}
               onQuickCreateList={triggerQuickCreateList}
             />
@@ -675,7 +1207,7 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
               <div className="mb-4 flex items-center justify-between px-1 animate-rise-in">
                 <button
                   type="button"
-                  onClick={openOverview}
+                  onClick={() => openSmartView("overview")}
                   className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted transition-colors hover:text-ember-600 dark:text-[#8E877E] dark:hover:text-ember-300"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -686,11 +1218,15 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
                   <kbd className="rounded border border-stone-900/15 px-1 py-0.5 text-[10px] dark:border-white/15">
                     /
                   </kbd>{" "}
-                  to capture
+                  to capture ·{" "}
+                  <kbd className="rounded border border-stone-900/15 px-1 py-0.5 text-[10px] dark:border-white/15">
+                    Ctrl+K
+                  </kbd>{" "}
+                  to search
                 </p>
               </div>
 
-              {/* Active List Hero Card with Live Radial Ring */}
+              {/* Active List Hero Card */}
               <section
                 aria-label="Active list overview"
                 className="atelier-surface relative overflow-hidden rounded-[26px] p-5 sm:p-6 animate-rise-in"
@@ -754,6 +1290,12 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
                           <h1 className="truncate text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-[1.8rem] dark:text-[#FAF7F2]">
                             {activeList.title}
                           </h1>
+                          {!activeList.isOwner && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-stone-900/[0.07] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-soft dark:bg-white/[0.09] dark:text-[#C4BDB3]">
+                              <Users className="h-3 w-3" aria-hidden="true" />
+                              {activeList.accessRole}
+                            </span>
+                          )}
                           {activeStats.all > 0 && activeStats.pct === 100 && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-sage-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sage-500 dark:text-sage-400">
                               <CheckCircle2
@@ -793,127 +1335,202 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
                   </div>
 
                   {!isRenamingHeader && (
-                    <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 self-end sm:self-center">
                       <button
                         type="button"
-                        onClick={() => {
-                          setHeaderTitleDraft(activeList.title);
-                          setIsRenamingHeader(true);
-                        }}
-                        aria-label={`Rename ${activeList.title}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-stone-900/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
+                        onClick={() => setShareModalListId(activeList.id)}
+                        aria-label={`Share ${activeList.title}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-ember-500/40 hover:text-ember-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-ember-300"
                       >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        Rename
+                        <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                        {activeList.isOwner
+                          ? activeList.shares.length > 0
+                            ? `Shared (${activeList.shares.length})`
+                            : "Share"
+                          : "Access"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setListToDelete(activeList)}
-                        aria-label={`Delete ${activeList.title}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/[0.06] px-3 py-1.5 text-xs font-semibold text-rose-700 transition-all hover:bg-rose-500/15 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Delete
-                      </button>
+
+                      {activeList.isOwner && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderTitleDraft(activeList.title);
+                              setIsRenamingHeader(true);
+                            }}
+                            aria-label={`Rename ${activeList.title}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-stone-900/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setListToDelete(activeList)}
+                            aria-label={`Delete ${activeList.title}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/[0.06] px-3 py-1.5 text-xs font-semibold text-rose-700 transition-all hover:bg-rose-500/15 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Delete
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
               </section>
 
-              {/* Tactile Quick-Capture Bar */}
-              <form
-                onSubmit={handleAddItem}
-                aria-label={`Add item to ${activeList.title}`}
-                className="atelier-surface mt-4 overflow-hidden rounded-[22px] p-3 transition-all duration-200 focus-within:border-ember-500/60 focus-within:ring-4 focus-within:ring-ember-500/10 dark:focus-within:border-ember-400/50 dark:focus-within:ring-ember-400/15 animate-rise-in"
-                style={{ animationDelay: "55ms" }}
-              >
-                <div className="flex items-center gap-2.5 px-1">
-                  <span
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-ember-500/[0.12] text-ember-600 dark:bg-ember-400/15 dark:text-ember-300"
-                    aria-hidden="true"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </span>
-                  <label htmlFor="add-item-input" className="sr-only">
-                    New task title
-                  </label>
-                  <input
-                    ref={addItemInputRef}
-                    id="add-item-input"
-                    type="text"
-                    value={newItemTitle}
-                    onChange={(e) => setNewItemTitle(e.target.value)}
-                    placeholder={`Capture a task in ${activeList.title}...`}
-                    maxLength={250}
-                    className="block w-full bg-transparent py-2 text-sm font-medium text-ink placeholder-ink-muted focus:outline-none dark:text-[#FAF7F2] dark:placeholder-[#756F67]"
-                  />
-                </div>
-
-                {showNotesField && (
-                  <div className="mt-2 px-1">
-                    <label htmlFor="add-item-notes" className="sr-only">
-                      Task notes (optional)
+              {/* Tactile Quick-Capture Bar (hidden for read-only shared viewers) */}
+              {canEditActiveList ? (
+                <form
+                  onSubmit={handleAddItem}
+                  aria-label={`Add item to ${activeList.title}`}
+                  className="atelier-surface mt-4 overflow-hidden rounded-[22px] p-3 transition-all duration-200 focus-within:border-ember-500/60 focus-within:ring-4 focus-within:ring-ember-500/10 dark:focus-within:border-ember-400/50 dark:focus-within:ring-ember-400/15 animate-rise-in"
+                  style={{ animationDelay: "55ms" }}
+                >
+                  <div className="flex items-center gap-2.5 px-1">
+                    <span
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-ember-500/[0.12] text-ember-600 dark:bg-ember-400/15 dark:text-ember-300"
+                      aria-hidden="true"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </span>
+                    <label htmlFor="add-item-input" className="sr-only">
+                      New task title
                     </label>
                     <input
-                      id="add-item-notes"
+                      ref={addItemInputRef}
+                      id="add-item-input"
                       type="text"
-                      value={newItemNotes}
-                      onChange={(e) => setNewItemNotes(e.target.value)}
-                      placeholder="Add optional context or notes..."
-                      maxLength={1000}
-                      className="block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-2 text-xs text-ink placeholder-ink-muted focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
+                      value={newItemTitle}
+                      onChange={(e) => setNewItemTitle(e.target.value)}
+                      placeholder={`Capture a task in ${activeList.title}...`}
+                      maxLength={250}
+                      className="block w-full bg-transparent py-2 text-sm font-medium text-ink placeholder-ink-muted focus:outline-none dark:text-[#FAF7F2] dark:placeholder-[#756F67]"
                     />
                   </div>
-                )}
 
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-900/[0.06] pt-2.5 dark:border-white/[0.06]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative flex items-center">
-                      <label htmlFor="add-item-due-date" className="sr-only">
-                        Due date (optional)
+                  {showNotesField && (
+                    <div className="mt-2 px-1">
+                      <label htmlFor="add-item-notes" className="sr-only">
+                        Task notes (optional)
                       </label>
-                      <Calendar
-                        className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
-                        aria-hidden="true"
-                      />
                       <input
-                        id="add-item-due-date"
-                        type="date"
-                        value={newItemDueDate}
-                        onChange={(e) => setNewItemDueDate(e.target.value)}
-                        title="Optional due date"
-                        className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3]"
+                        id="add-item-notes"
+                        type="text"
+                        value={newItemNotes}
+                        onChange={(e) => setNewItemNotes(e.target.value)}
+                        placeholder="Add optional context or notes..."
+                        maxLength={1000}
+                        className="block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-2 text-xs text-ink placeholder-ink-muted focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
                       />
+                    </div>
+                  )}
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-900/[0.06] pt-2.5 dark:border-white/[0.06]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {/* Due Date */}
+                      <div className="relative flex items-center">
+                        <label htmlFor="add-item-due-date" className="sr-only">
+                          Due date (optional)
+                        </label>
+                        <Calendar
+                          className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="add-item-due-date"
+                          type="date"
+                          value={newItemDueDate}
+                          onChange={(e) => setNewItemDueDate(e.target.value)}
+                          title="Optional due date"
+                          className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3]"
+                        />
+                      </div>
+
+                      {/* Priority Selector */}
+                      <div className="relative flex items-center">
+                        <label htmlFor="add-item-priority" className="sr-only">
+                          Priority
+                        </label>
+                        <Flag
+                          className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
+                          aria-hidden="true"
+                        />
+                        <select
+                          id="add-item-priority"
+                          value={newItemPriority}
+                          onChange={(e) =>
+                            setNewItemPriority(e.target.value as Priority)
+                          }
+                          title="Task priority"
+                          className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:outline-none dark:border-white/10 dark:bg-obsidian-elevated dark:text-[#C4BDB3]"
+                        >
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                        </select>
+                      </div>
+
+                      {/* Recurrence Selector */}
+                      <div className="relative flex items-center">
+                        <label htmlFor="add-item-recurrence" className="sr-only">
+                          Recurrence
+                        </label>
+                        <Repeat
+                          className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
+                          aria-hidden="true"
+                        />
+                        <select
+                          id="add-item-recurrence"
+                          value={newItemRecurrence}
+                          onChange={(e) =>
+                            setNewItemRecurrence(e.target.value as Recurrence)
+                          }
+                          title="Repeat schedule"
+                          className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:outline-none dark:border-white/10 dark:bg-obsidian-elevated dark:text-[#C4BDB3]"
+                        >
+                          <option value="none">No repeat</option>
+                          <option value="daily">Daily</option>
+                          <option value="weekly">Weekly</option>
+                          <option value="monthly">Monthly</option>
+                        </select>
+                      </div>
+
+                      {/* Notes Toggle */}
+                      <button
+                        type="button"
+                        onClick={() => setShowNotesField((prev) => !prev)}
+                        aria-expanded={showNotesField}
+                        aria-label="Toggle optional notes field"
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          showNotesField || newItemNotes
+                            ? "border-ember-500/35 bg-ember-500/10 text-ember-700 dark:border-ember-400/35 dark:bg-ember-400/15 dark:text-ember-300"
+                            : "border-stone-900/10 bg-paper/70 text-ink-soft hover:border-stone-900/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3] dark:hover:bg-white/10"
+                        }`}
+                      >
+                        <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+                        {newItemNotes ? "Notes" : "Notes"}
+                      </button>
                     </div>
 
                     <button
-                      type="button"
-                      onClick={() => setShowNotesField((prev) => !prev)}
-                      aria-expanded={showNotesField}
-                      aria-label="Toggle optional notes field"
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                        showNotesField || newItemNotes
-                          ? "border-ember-500/35 bg-ember-500/10 text-ember-700 dark:border-ember-400/35 dark:bg-ember-400/15 dark:text-ember-300"
-                          : "border-stone-900/10 bg-paper/70 text-ink-soft hover:border-stone-900/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3] dark:hover:bg-white/10"
-                      }`}
+                      type="submit"
+                      disabled={isAddingItem || !newItemTitle.trim()}
+                      className="btn-ink gap-1.5 px-4 py-1.5 text-xs"
                     >
-                      <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
-                      {newItemNotes ? "Notes added" : "Notes"}
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isAddingItem ? "Adding..." : "Add task"}
                     </button>
                   </div>
-
-                  <button
-                    type="submit"
-                    disabled={isAddingItem || !newItemTitle.trim()}
-                    className="btn-ink gap-1.5 px-4 py-1.5 text-xs"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    {isAddingItem ? "Adding..." : "Add task"}
-                  </button>
+                </form>
+              ) : (
+                <div className="mt-4 rounded-2xl border border-stone-900/10 bg-paper-elevated/70 px-4 py-3 text-xs text-ink-soft dark:border-white/10 dark:bg-white/[0.03] dark:text-[#A39C92]">
+                  You have <strong>read-only (viewer)</strong> access to this shared collection.
                 </div>
-              </form>
+              )}
 
-              {/* Segmented Filter Tabs + Instant Search */}
+              {/* Segmented Filter Tabs + Sort Mode + Instant Search */}
               <div
                 className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between animate-rise-in"
                 style={{ animationDelay: "95ms" }}
@@ -959,31 +1576,62 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
                   })}
                 </div>
 
-                <div className="relative w-full sm:w-56">
-                  <label htmlFor="search-items-input" className="sr-only">
-                    Search tasks in {activeList.title}
-                  </label>
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="search-items-input"
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter tasks..."
-                    className="block w-full rounded-xl border border-stone-900/[0.09] bg-paper-elevated/85 py-1.5 pl-8 pr-3 text-xs text-ink placeholder-ink-muted shadow-atelier-xs transition-all focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none focus:ring-4 focus:ring-ember-500/10 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Sort Selector */}
+                  <div className="relative flex items-center">
+                    <label htmlFor="sort-items-select" className="sr-only">
+                      Sort tasks
+                    </label>
+                    <ArrowUpDown
+                      className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
+                      aria-hidden="true"
+                    />
+                    <select
+                      id="sort-items-select"
+                      value={sortMode}
+                      onChange={(e) => setSortMode(e.target.value as SortMode)}
+                      className="rounded-xl border border-stone-900/[0.09] bg-paper-elevated/85 py-1.5 pl-8 pr-3 text-xs font-medium text-ink shadow-atelier-xs focus:border-ember-500/60 focus:outline-none dark:border-white/[0.08] dark:bg-obsidian-elevated dark:text-[#E5DFD5]"
+                    >
+                      <option value="manual">Manual order</option>
+                      <option value="priority">Priority</option>
+                      <option value="dueDate">Due date</option>
+                      <option value="newest">Newest</option>
+                    </select>
+                  </div>
+
+                  {/* Per-list search */}
+                  <div className="relative flex-1 sm:w-44 sm:flex-none">
+                    <label htmlFor="search-items-input" className="sr-only">
+                      Search tasks in {activeList.title}
+                    </label>
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="search-items-input"
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter tasks..."
+                      className="block w-full rounded-xl border border-stone-900/[0.09] bg-paper-elevated/85 py-1.5 pl-8 pr-3 text-xs text-ink placeholder-ink-muted shadow-atelier-xs transition-all focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none focus:ring-4 focus:ring-ember-500/10 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
+                    />
+                  </div>
                 </div>
               </div>
+
+              {canReorderActiveList && filteredAndSortedItems.length > 1 && (
+                <p className="mt-2 px-1 font-mono text-[10px] text-ink-muted/80 dark:text-[#756F67]">
+                  Tip: Drag tasks by the grip handle to reorder.
+                </p>
+              )}
 
               {/* Staggered Task Cards */}
               <section
                 aria-label={`${activeList.title} items`}
-                className="mt-4"
+                className="mt-3"
               >
-                {filteredItems.length === 0 ? (
+                {filteredAndSortedItems.length === 0 ? (
                   <div className="rounded-[24px] border border-dashed border-stone-900/15 bg-paper-elevated/45 px-6 py-14 text-center dark:border-white/10 dark:bg-white/[0.02]">
                     <p className="font-serif text-lg italic text-ink dark:text-[#E5DFD5]">
                       {searchQuery.trim()
@@ -1004,15 +1652,44 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
                   </div>
                 ) : (
                   <ul role="list" className="space-y-2.5">
-                    {filteredItems.map((item, idx) => (
+                    {filteredAndSortedItems.map((item, idx) => (
                       <ItemRow
                         key={item.id}
                         item={item}
                         index={idx}
                         accentColor={activeList.color}
+                        canEdit={canEditActiveList}
+                        canReorder={canReorderActiveList}
+                        isDragging={draggingItemId === item.id}
+                        isDragOver={
+                          dragOverItemId === item.id &&
+                          draggingItemId !== item.id
+                        }
+                        isFocusedTask={focusTarget?.item.id === item.id}
+                        onDragStartItem={(id) => setDraggingItemId(id)}
+                        onDragOverItem={(e, id) => {
+                          e.preventDefault();
+                          if (dragOverItemId !== id) setDragOverItemId(id);
+                        }}
+                        onDropItem={(targetId) =>
+                          void handleDropReorder(targetId)
+                        }
+                        onDragEndItem={() => {
+                          setDraggingItemId(null);
+                          setDragOverItemId(null);
+                        }}
                         onToggleDone={handleToggleDone}
                         onUpdateItem={handleUpdateItem}
                         onDeleteItem={handleDeleteItem}
+                        onAddSubtask={handleAddSubtask}
+                        onToggleSubtask={handleToggleSubtask}
+                        onDeleteSubtask={handleDeleteSubtask}
+                        onStartFocus={(focused) =>
+                          setFocusTarget({
+                            item: focused,
+                            listTitle: activeList.title,
+                          })
+                        }
                       />
                     ))}
                   </ul>
@@ -1022,18 +1699,23 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
           )}
         </main>
 
-        {/* Right-Hand Focus & Deadlines Companion Rail (Desktop XL) */}
+        {/* Right-Hand Focus Timer & Deadlines Companion Rail (Desktop XL) */}
         <FocusRail
           lists={lists}
           activeListId={activeView === "list" ? activeListId : null}
+          focusTarget={focusTarget}
           onSelectList={openList}
+          onSelectFocusTarget={setFocusTarget}
+          onCompleteFocusedTask={handleToggleDone}
         />
       </div>
 
       {/* Delete List Confirmation Modal */}
       <ConfirmModal
         open={Boolean(listToDelete)}
-        title={listToDelete ? `Delete "${listToDelete.title}"?` : "Delete list?"}
+        title={
+          listToDelete ? `Delete "${listToDelete.title}"?` : "Delete list?"
+        }
         description={
           listToDelete
             ? `This will permanently delete "${listToDelete.title}" and all ${listToDelete.items.length} ${
@@ -1047,6 +1729,45 @@ export function WorkspaceApp({ user, initialLists }: WorkspaceAppProps) {
         onCancel={() => {
           if (!isDeletingList) setListToDelete(null);
         }}
+      />
+
+      {/* Shared Collections Modal */}
+      <ShareListModal
+        list={shareModalList}
+        currentUserId={currentUser.id}
+        onClose={() => setShareModalListId(null)}
+        onSharesUpdated={handleSharesUpdated}
+        onLeftSharedList={handleLeftSharedList}
+      />
+
+      {/* Global Command Palette (Ctrl+K / Cmd+K) */}
+      <CommandPalette
+        open={commandPaletteOpen}
+        lists={lists}
+        activeListId={activeListId}
+        onClose={() => setCommandPaletteOpen(false)}
+        onSelectView={openSmartView}
+        onSelectList={openList}
+        onQuickCaptureTask={handlePaletteQuickCapture}
+        onQuickCreateList={triggerQuickCreateList}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onStartFocus={(item, listTitle) => setFocusTarget({ item, listTitle })}
+      />
+
+      {/* Account Settings, Reminders & Data Export Modal */}
+      <AccountSettingsModal
+        open={settingsOpen}
+        user={currentUser}
+        remindersEnabled={remindersEnabled}
+        onToggleReminders={handleToggleReminders}
+        onSendTestReminder={() => showDueNotification(true)}
+        onUserUpdated={(updated) => setCurrentUser(updated)}
+        onAccountDeleted={() => {
+          setSettingsOpen(false);
+          router.push("/login");
+          router.refresh();
+        }}
+        onClose={() => setSettingsOpen(false)}
       />
     </div>
   );

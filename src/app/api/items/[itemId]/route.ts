@@ -1,7 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { computeNextRecurrenceDate } from "@/lib/dates";
+import { getItemAccess, serializeItem } from "@/lib/list-access";
 import { prisma } from "@/lib/prisma";
+import type { Recurrence } from "@/lib/types";
 import { updateItemSchema } from "@/lib/validation";
 
 interface RouteContext {
@@ -35,29 +38,123 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    // Strict tenant isolation: ensure the item belongs to the authenticated user
-    const existing = await prisma.item.findFirst({
-      where: { id: itemId, userId: user.id },
-      select: { id: true },
-    });
-
-    if (!existing) {
+    const access = await getItemAccess(itemId, user.id);
+    if (!access) {
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
+    if (!access.canEditItems) {
+      return NextResponse.json(
+        { error: "You only have view access to this shared collection" },
+        { status: 403 }
+      );
+    }
 
-    const item = await prisma.item.update({
-      where: { id: existing.id },
-      data: {
-        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-        ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
-        ...(parsed.data.isDone !== undefined ? { isDone: parsed.data.isDone } : {}),
-        ...(parsed.data.dueDate !== undefined
-          ? { dueDate: parsed.data.dueDate }
-          : {}),
+    const before = await prisma.item.findUnique({
+      where: { id: access.itemId },
+      include: {
+        subtasks: {
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        },
       },
     });
 
-    return NextResponse.json({ item }, { status: 200 });
+    if (!before) {
+      return NextResponse.json({ error: "Item not found" }, { status: 404 });
+    }
+
+    const transitioningToDone =
+      parsed.data.isDone === true && before.isDone === false;
+    const transitioningToOpen =
+      parsed.data.isDone === false && before.isDone === true;
+
+    const effectiveRecurrence = (parsed.data.recurrence ??
+      before.recurrence) as Recurrence;
+
+    const updated = await prisma.item.update({
+      where: { id: before.id },
+      data: {
+        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+        ...(parsed.data.priority !== undefined
+          ? { priority: parsed.data.priority }
+          : {}),
+        ...(parsed.data.recurrence !== undefined
+          ? { recurrence: parsed.data.recurrence }
+          : {}),
+        ...(parsed.data.position !== undefined
+          ? { position: parsed.data.position }
+          : {}),
+        ...(parsed.data.dueDate !== undefined
+          ? { dueDate: parsed.data.dueDate }
+          : {}),
+        ...(parsed.data.isDone !== undefined
+          ? {
+              isDone: parsed.data.isDone,
+              completedAt: transitioningToDone
+                ? new Date()
+                : transitioningToOpen
+                  ? null
+                  : before.completedAt,
+            }
+          : {}),
+      },
+      include: {
+        subtasks: {
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        },
+      },
+    });
+
+    // Auto-create the next occurrence when completing a recurring task
+    let nextItem = null;
+    if (transitioningToDone && effectiveRecurrence !== "none") {
+      const nextDueDate = computeNextRecurrenceDate(
+        updated.dueDate,
+        effectiveRecurrence
+      );
+
+      await prisma.item.updateMany({
+        where: { listId: access.listId, userId: access.ownerUserId },
+        data: { position: { increment: 1 } },
+      });
+
+      const spawned = await prisma.item.create({
+        data: {
+          title: updated.title,
+          notes: updated.notes,
+          priority: updated.priority,
+          recurrence: effectiveRecurrence,
+          isDone: false,
+          position: 0,
+          dueDate: nextDueDate,
+          listId: access.listId,
+          userId: access.ownerUserId,
+          ...(before.subtasks.length > 0
+            ? {
+                subtasks: {
+                  create: before.subtasks.map((sub, idx) => ({
+                    title: sub.title,
+                    isDone: false,
+                    position: idx,
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: {
+          subtasks: {
+            orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+          },
+        },
+      });
+
+      nextItem = serializeItem(spawned);
+    }
+
+    return NextResponse.json(
+      { item: serializeItem(updated), nextItem },
+      { status: 200 }
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -84,9 +181,19 @@ export async function DELETE(_request: Request, context: RouteContext) {
     }
 
     const { itemId } = await context.params;
+    const access = await getItemAccess(itemId, user.id);
+    if (!access) {
+      return NextResponse.json({ error: "Item not found" }, { status: 404 });
+    }
+    if (!access.canEditItems) {
+      return NextResponse.json(
+        { error: "You only have view access to this shared collection" },
+        { status: 403 }
+      );
+    }
 
     const deleted = await prisma.item.deleteMany({
-      where: { id: itemId, userId: user.id },
+      where: { id: access.itemId, userId: access.ownerUserId },
     });
 
     if (deleted.count === 0) {

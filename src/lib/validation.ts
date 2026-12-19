@@ -32,6 +32,10 @@ export const loginSchema = z.object({
 
 const hexColorRegex = /^#[0-9a-fA-F]{6}$/;
 
+export const prioritySchema = z.enum(["low", "medium", "high"]);
+export const recurrenceSchema = z.enum(["none", "daily", "weekly", "monthly"]);
+export const shareRoleSchema = z.enum(["viewer", "editor"]);
+
 export const createListSchema = z.object({
   title: z
     .string()
@@ -59,10 +63,11 @@ export const updateListSchema = z
     message: "At least one field must be provided",
   });
 
-function parseDueDateInput(value: string | null | undefined): Date | null | undefined {
+function parseDueDateInput(
+  value: string | null | undefined
+): Date | null | undefined {
   if (value === undefined) return undefined;
   if (value === null || value.trim() === "") return null;
-  // Support YYYY-MM-DD by anchoring to end-of-day local/UTC boundary consistently
   const trimmed = value.trim();
   const dateOnlyMatch = /^\d{4}-\d{2}-\d{2}$/.test(trimmed);
   const parsed = dateOnlyMatch
@@ -87,6 +92,10 @@ export const createItemSchema = z.object({
     .optional()
     .nullable()
     .transform((v) => (v && v.length > 0 ? v : null)),
+  priority: prioritySchema.optional().default("medium"),
+  recurrence: recurrenceSchema.optional().default("none"),
+  isDone: z.boolean().optional().default(false),
+  position: z.number().int().min(0).optional(),
   dueDate: z
     .string()
     .optional()
@@ -102,6 +111,15 @@ export const createItemSchema = z.object({
         return z.NEVER;
       }
     }),
+  subtasks: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(200),
+        isDone: z.boolean().optional().default(false),
+      })
+    )
+    .max(50)
+    .optional(),
 });
 
 export const updateItemSchema = z
@@ -118,8 +136,13 @@ export const updateItemSchema = z
       .max(1000, "Notes must be 1000 characters or fewer")
       .nullable()
       .optional()
-      .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
+      .transform((v) =>
+        v === undefined ? undefined : v && v.length > 0 ? v : null
+      ),
     isDone: z.boolean().optional(),
+    priority: prioritySchema.optional(),
+    recurrence: recurrenceSchema.optional(),
+    position: z.number().int().min(0).optional(),
     dueDate: z
       .string()
       .nullable()
@@ -141,6 +164,75 @@ export const updateItemSchema = z
       data.title !== undefined ||
       data.notes !== undefined ||
       data.isDone !== undefined ||
+      data.priority !== undefined ||
+      data.recurrence !== undefined ||
+      data.position !== undefined ||
       data.dueDate !== undefined,
     { message: "At least one field must be provided" }
   );
+
+export const reorderItemsSchema = z.object({
+  itemIds: z.array(z.string().min(1)).min(1).max(500),
+});
+
+export const createSubtaskSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Subtask title is required")
+    .max(200, "Subtask title must be 200 characters or fewer"),
+});
+
+export const updateSubtaskSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, "Subtask title cannot be empty")
+      .max(200, "Subtask title must be 200 characters or fewer")
+      .optional(),
+    isDone: z.boolean().optional(),
+  })
+  .refine((data) => data.title !== undefined || data.isDone !== undefined, {
+    message: "At least one field must be provided",
+  });
+
+export const shareListSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Collaborator email is required")
+    .email("Please enter a valid email address")
+    .transform((v) => v.toLowerCase()),
+  role: shareRoleSchema.optional().default("editor"),
+});
+
+export const updateShareRoleSchema = z.object({
+  role: shareRoleSchema,
+});
+
+export const updateAccountSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .max(80, "Name must be 80 characters or fewer")
+      .nullable()
+      .optional(),
+    currentPassword: z.string().min(1).optional(),
+    newPassword: z
+      .string()
+      .min(8, "New password must be at least 8 characters")
+      .max(128, "Password must be 128 characters or fewer")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      (data.currentPassword !== undefined && data.newPassword !== undefined),
+    { message: "Provide a name update or both current and new passwords" }
+  );
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, "Password is required to delete your account"),
+});

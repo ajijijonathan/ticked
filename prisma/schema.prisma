@@ -9,44 +9,80 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
+  id           String      @id @default(cuid())
+  email        String      @unique
   name         String?
   passwordHash String
   lists        List[]
   items        Item[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  sharedLists  ListShare[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 }
 
 model List {
-  id        String   @id @default(cuid())
+  id        String      @id @default(cuid())
   title     String
-  color     String   @default("#d95d39")
+  color     String      @default("#d95d39")
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   items     Item[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  shares    ListShare[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
 
   @@unique([id, userId])
   @@index([userId])
 }
 
-model Item {
-  id        String    @id @default(cuid())
-  title     String
-  notes     String?
-  isDone    Boolean   @default(false)
-  dueDate   DateTime?
+model ListShare {
+  id        String   @id @default(cuid())
   listId    String
   userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  list      List      @relation(fields: [listId, userId], references: [id, userId], onDelete: Cascade)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  role      String   @default("editor")
+  list      List     @relation(fields: [listId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([listId, userId])
+  @@index([userId])
+  @@index([listId])
+}
+
+model Item {
+  id          String    @id @default(cuid())
+  title       String
+  notes       String?
+  isDone      Boolean   @default(false)
+  priority    String    @default("medium")
+  position    Int       @default(0)
+  recurrence  String    @default("none")
+  dueDate     DateTime?
+  completedAt DateTime?
+  listId      String
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  list        List      @relation(fields: [listId, userId], references: [id, userId], onDelete: Cascade)
+  subtasks    Subtask[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([userId])
   @@index([listId, userId])
   @@index([userId, isDone])
+  @@index([listId, position])
+  @@index([userId, completedAt])
+}
+
+model Subtask {
+  id        String   @id @default(cuid())
+  title     String
+  isDone    Boolean  @default(false)
+  position  Int      @default(0)
+  itemId    String
+  item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([itemId, position])
 }

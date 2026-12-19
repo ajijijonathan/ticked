@@ -8,27 +8,44 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, RotateCcw, X } from "lucide-react";
 
 type ToastVariant = "error" | "success" | "info";
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
+interface ToastOptions {
+  variant?: ToastVariant;
+  action?: ToastAction;
+  durationMs?: number;
+}
 
 interface ToastItem {
   id: string;
   message: string;
   variant: ToastVariant;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  addToast: (message: string, variant?: ToastVariant) => void;
+  addToast: (
+    message: string,
+    variantOrOptions?: ToastVariant | ToastOptions
+  ) => void;
   showError: (message: string) => void;
-  showSuccess: (message: string) => void;
+  showSuccess: (message: string, options?: Omit<ToastOptions, "variant">) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
 
   useEffect(() => {
     const timers = timersRef.current;
@@ -48,13 +65,26 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addToast = useCallback(
-    (message: string, variant: ToastVariant = "info") => {
+    (
+      message: string,
+      variantOrOptions: ToastVariant | ToastOptions = "info"
+    ) => {
+      const opts: ToastOptions =
+        typeof variantOrOptions === "string"
+          ? { variant: variantOrOptions }
+          : variantOrOptions;
+      const variant = opts.variant ?? "info";
+      const durationMs = opts.durationMs ?? (opts.action ? 5500 : 4500);
+
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, message, variant }]);
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        { id, message, variant, action: opts.action },
+      ]);
       const timer = setTimeout(() => {
         timersRef.current.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4500);
+      }, durationMs);
       timersRef.current.set(id, timer);
     },
     []
@@ -66,7 +96,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   const showSuccess = useCallback(
-    (message: string) => addToast(message, "success"),
+    (message: string, options?: Omit<ToastOptions, "variant">) =>
+      addToast(message, { ...options, variant: "success" }),
     [addToast]
   );
 
@@ -112,6 +143,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 )}
               </span>
               <p className="flex-1 leading-snug">{toast.message}</p>
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = toast.action?.onClick;
+                    dismiss(toast.id);
+                    if (fn) void fn();
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-ember-500/35 bg-ember-500/[0.12] px-2.5 py-1 text-[11px] font-semibold text-ember-700 transition-colors hover:bg-ember-500 hover:text-white dark:border-ember-400/35 dark:bg-ember-400/15 dark:text-ember-300 dark:hover:bg-ember-500 dark:hover:text-white"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  {toast.action.label}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => dismiss(toast.id)}

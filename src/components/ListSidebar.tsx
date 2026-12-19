@@ -1,29 +1,41 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  CalendarDays,
   Check,
   FolderPlus,
   LayoutGrid,
   Pencil,
   Plus,
+  Sun,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
-import { getDueStatus } from "@/lib/dates";
-import { LIST_COLORS, type ListWithItemsDTO } from "@/lib/types";
+import { getDueStatus, isDueWithinNext7Days } from "@/lib/dates";
+import {
+  LIST_COLORS,
+  type ListWithItemsDTO,
+  type WorkspaceView,
+} from "@/lib/types";
 import { RadialProgress } from "./RadialProgress";
 
 interface ListSidebarProps {
   lists: ListWithItemsDTO[];
-  activeView: "overview" | "list";
+  activeView: WorkspaceView;
   activeListId: string | null;
   createTrigger?: number;
-  onSelectOverview: () => void;
+  onSelectView: (view: Exclude<WorkspaceView, "list">) => void;
   onSelectList: (listId: string) => void;
   onCreateList: (title: string, color: string) => Promise<boolean>;
-  onRenameList: (listId: string, title: string, color: string) => Promise<boolean>;
+  onRenameList: (
+    listId: string,
+    title: string,
+    color: string
+  ) => Promise<boolean>;
   onRequestDeleteList: (list: ListWithItemsDTO) => void;
+  onRequestShareList: (list: ListWithItemsDTO) => void;
 }
 
 export function ListSidebar({
@@ -31,11 +43,12 @@ export function ListSidebar({
   activeView,
   activeListId,
   createTrigger = 0,
-  onSelectOverview,
+  onSelectView,
   onSelectList,
   onCreateList,
   onRenameList,
   onRequestDeleteList,
+  onRequestShareList,
 }: ListSidebarProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -53,14 +66,40 @@ export function ListSidebar({
     }
   }, [createTrigger]);
 
-  const totalItems = lists.reduce((sum, list) => sum + list.items.length, 0);
-  const totalOpen = lists.reduce(
-    (sum, list) => sum + list.items.filter((i) => !i.isDone).length,
-    0
-  );
-  const totalDone = totalItems - totalOpen;
-  const completionPct =
-    totalItems > 0 ? Math.round((totalDone / totalItems) * 100) : 0;
+  const { totalItems, totalOpen, totalDone, completionPct, myDayCount, upcomingCount } =
+    useMemo(() => {
+      let all = 0;
+      let open = 0;
+      let myDay = 0;
+      let upcoming = 0;
+
+      for (const list of lists) {
+        for (const item of list.items) {
+          all += 1;
+          if (!item.isDone) {
+            open += 1;
+            const status = getDueStatus(item.dueDate, false);
+            if (status === "overdue" || status === "today") {
+              myDay += 1;
+            }
+            if (isDueWithinNext7Days(item.dueDate, false)) {
+              upcoming += 1;
+            }
+          }
+        }
+      }
+
+      const done = all - open;
+      const pct = all > 0 ? Math.round((done / all) * 100) : 0;
+      return {
+        totalItems: all,
+        totalOpen: open,
+        totalDone: done,
+        completionPct: pct,
+        myDayCount: myDay,
+        upcomingCount: upcoming,
+      };
+    }, [lists]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,13 +167,13 @@ export function ListSidebar({
         </div>
       </div>
 
-      {/* Overview Dashboard Switcher */}
-      <div className="px-3 pb-2">
+      {/* Smart Cross-List Views */}
+      <div className="space-y-1 px-3 pb-2" role="navigation" aria-label="Smart views">
         <button
           type="button"
-          onClick={onSelectOverview}
+          onClick={() => onSelectView("overview")}
           aria-current={activeView === "overview" ? "page" : undefined}
-          className={`flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition-all duration-200 ${
+          className={`flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition-all duration-200 ${
             activeView === "overview"
               ? "border-stone-900/[0.1] bg-paper-elevated text-ink shadow-atelier-xs dark:border-white/[0.12] dark:bg-white/[0.09] dark:text-[#FAF7F2]"
               : "border-transparent text-ink-soft hover:bg-stone-900/[0.04] hover:text-ink dark:text-[#A39C92] dark:hover:bg-white/[0.04] dark:hover:text-[#FAF7F2]"
@@ -159,6 +198,84 @@ export function ListSidebar({
           </span>
           <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted dark:text-[#8E877E]">
             Studio
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectView("my-day")}
+          aria-current={activeView === "my-day" ? "page" : undefined}
+          className={`flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition-all duration-200 ${
+            activeView === "my-day"
+              ? "border-stone-900/[0.1] bg-paper-elevated text-ink shadow-atelier-xs dark:border-white/[0.12] dark:bg-white/[0.09] dark:text-[#FAF7F2]"
+              : "border-transparent text-ink-soft hover:bg-stone-900/[0.04] hover:text-ink dark:text-[#A39C92] dark:hover:bg-white/[0.04] dark:hover:text-[#FAF7F2]"
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Sun
+              className={`h-4 w-4 ${
+                activeView === "my-day"
+                  ? "text-ember-600 dark:text-ember-400"
+                  : "text-amber-600/80 dark:text-amber-400/80"
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`text-sm ${
+                activeView === "my-day" ? "font-semibold" : "font-medium"
+              }`}
+            >
+              My Day
+            </span>
+          </span>
+          <span
+            className={`min-w-[1.5rem] rounded-full px-2 py-0.5 text-center font-mono text-[11px] font-semibold tabular-nums ${
+              activeView === "my-day"
+                ? "bg-ember-500 text-white"
+                : myDayCount > 0
+                  ? "bg-ember-500/15 text-ember-700 dark:bg-ember-400/20 dark:text-ember-300"
+                  : "bg-stone-900/[0.06] text-ink-muted dark:bg-white/[0.06] dark:text-[#8E877E]"
+            }`}
+          >
+            {myDayCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectView("upcoming")}
+          aria-current={activeView === "upcoming" ? "page" : undefined}
+          className={`flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition-all duration-200 ${
+            activeView === "upcoming"
+              ? "border-stone-900/[0.1] bg-paper-elevated text-ink shadow-atelier-xs dark:border-white/[0.12] dark:bg-white/[0.09] dark:text-[#FAF7F2]"
+              : "border-transparent text-ink-soft hover:bg-stone-900/[0.04] hover:text-ink dark:text-[#A39C92] dark:hover:bg-white/[0.04] dark:hover:text-[#FAF7F2]"
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <CalendarDays
+              className={`h-4 w-4 ${
+                activeView === "upcoming"
+                  ? "text-ember-600 dark:text-ember-400"
+                  : "text-sage-500/85 dark:text-sage-400/85"
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`text-sm ${
+                activeView === "upcoming" ? "font-semibold" : "font-medium"
+              }`}
+            >
+              Upcoming
+            </span>
+          </span>
+          <span
+            className={`min-w-[1.5rem] rounded-full px-2 py-0.5 text-center font-mono text-[11px] font-semibold tabular-nums ${
+              activeView === "upcoming"
+                ? "bg-ink text-[#FAF7F2] dark:bg-[#F5F1E8] dark:text-[#12110F]"
+                : "bg-stone-900/[0.06] text-ink-soft dark:bg-white/[0.06] dark:text-[#A39C92]"
+            }`}
+          >
+            {upcomingCount}
           </span>
         </button>
       </div>
@@ -278,6 +395,7 @@ export function ListSidebar({
               const overdueCount = list.items.filter(
                 (i) => getDueStatus(i.dueDate, i.isDone) === "overdue"
               ).length;
+              const isShared = !list.isOwner || list.shares.length > 0;
 
               if (isEditing) {
                 return (
@@ -386,6 +504,18 @@ export function ListSidebar({
                       >
                         {list.title}
                       </span>
+                      {isShared && (
+                        <span
+                          title={
+                            list.isOwner
+                              ? `Shared with ${list.shares.length}`
+                              : `Shared by ${list.ownerName ?? list.ownerEmail}`
+                          }
+                          className="inline-flex shrink-0 items-center text-ink-muted dark:text-[#8E877E]"
+                        >
+                          <Users className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      )}
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -410,20 +540,32 @@ export function ListSidebar({
                       <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                         <button
                           type="button"
-                          onClick={() => startEdit(list)}
-                          aria-label={`Rename list ${list.title}`}
+                          onClick={() => onRequestShareList(list)}
+                          aria-label={`Share settings for ${list.title}`}
                           className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-stone-900/[0.07] hover:text-ink dark:hover:bg-white/10 dark:hover:text-white"
                         >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onRequestDeleteList(list)}
-                          aria-label={`Delete list ${list.title}`}
-                          className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        {list.isOwner && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEdit(list)}
+                              aria-label={`Rename list ${list.title}`}
+                              className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-stone-900/[0.07] hover:text-ink dark:hover:bg-white/10 dark:hover:text-white"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRequestDeleteList(list)}
+                              aria-label={`Delete list ${list.title}`}
+                              className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

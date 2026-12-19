@@ -16,7 +16,11 @@ export async function middleware(request: NextRequest) {
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
   const isProtectedApi =
-    pathname.startsWith("/api/lists") || pathname.startsWith("/api/items");
+    pathname.startsWith("/api/lists") ||
+    pathname.startsWith("/api/items") ||
+    pathname.startsWith("/api/subtasks") ||
+    pathname.startsWith("/api/account") ||
+    pathname.startsWith("/api/export");
   const isProtectedPage = pathname === "/";
 
   // If redirected here because a signed cookie's user no longer exists in DB,
@@ -67,5 +71,8 @@ export const config = {
     "/signup",
     "/api/lists/:path*",
     "/api/items/:path*",
+    "/api/subtasks/:path*",
+    "/api/account/:path*",
+    "/api/export/:path*",
   ],
 };
