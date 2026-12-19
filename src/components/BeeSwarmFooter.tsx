@@ -10,115 +10,264 @@ interface Point {
 interface Bee {
   x: number;
   y: number;
-  vx: number;
-  vy: number;
-  size: number;
+  prevX: number;
+  prevY: number;
+  heading: number;
+  scale: number;
   wingPhase: number;
   wingSpeed: number;
   buzzPhase: number;
-  targetX: number;
-  targetY: number;
+  stagger: number;
+  arcBend: number;
+  // Smooth parametric endpoints
+  fromX: number;
+  fromY: number;
+  wordX: number;
+  wordY: number;
   scatterX: number;
   scatterY: number;
-  scatterAngle: number;
-  scatterSpeed: number;
-  trail: Point[];
+  driftPhase: number;
+  driftRadiusX: number;
+  driftRadiusY: number;
 }
 
 const SWARM_WORDS = ["TICKED", "FOCUS", "DONE", "CALM", "PLAN"] as const;
+const SPRITE_FRAMES = 6;
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** C2-continuous smootherstep for silky zero-jerk acceleration & deceleration */
+function smootherstep(t: number): number {
+  const x = clamp01(t);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+/** Shortest-angle interpolation so bee headings turn smoothly without spinning */
+function lerpAngle(current: number, target: number, factor: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * factor;
+}
 
 /**
- * Samples evenly distributed points along the rendered strokes of a word
- * so the bee swarm can form clean, unmistakably readable letterforms.
+ * Pre-renders crisp retina bee sprites (multiple wing-flap angles) once into offscreen canvases
+ * so the 60fps animation loop does pure GPU drawImage blits with zero gradients/clipping per frame.
  */
-function sampleWordPoints(
+function buildBeeSprites(isDark: boolean, dpr: number): HTMLCanvasElement[] {
+  const baseSize = 26;
+  const pxSize = Math.round(baseSize * dpr);
+  const half = baseSize / 2;
+  const s = 4.2;
+
+  return Array.from({ length: SPRITE_FRAMES }, (_, frameIdx) => {
+    const c = document.createElement("canvas");
+    c.width = pxSize;
+    c.height = pxSize;
+    const g = c.getContext("2d");
+    if (!g) return c;
+
+    g.scale(dpr, dpr);
+    g.translate(half, half);
+
+    // Subtle warm honey glow in dark mode baked right into sprite (zero per-frame gradient cost!)
+    if (isDark) {
+      const aura = g.createRadialGradient(0, 0, 0, 0, 0, s * 2.5);
+      aura.addColorStop(0, "rgba(255, 192, 98, 0.34)");
+      aura.addColorStop(1, "rgba(255, 192, 98, 0)");
+      g.fillStyle = aura;
+      g.beginPath();
+      g.arc(0, 0, s * 2.5, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    const wingFlutter =
+      Math.sin((frameIdx / SPRITE_FRAMES) * Math.PI * 2) * 0.55;
+    g.fillStyle = isDark
+      ? "rgba(255, 249, 238, 0.62)"
+      : "rgba(255, 253, 248, 0.86)";
+    g.strokeStyle = isDark
+      ? "rgba(255, 240, 214, 0.24)"
+      : "rgba(42, 36, 30, 0.2)";
+    g.lineWidth = 0.55;
+
+    // Upper wing
+    g.save();
+    g.translate(-s * 0.08, -s * 0.34);
+    g.rotate(-0.62 + wingFlutter);
+    g.beginPath();
+    g.ellipse(0, -s * 0.64, s * 0.45, s * 0.85, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.restore();
+
+    // Lower wing
+    g.save();
+    g.translate(-s * 0.08, s * 0.34);
+    g.rotate(0.62 - wingFlutter);
+    g.beginPath();
+    g.ellipse(0, s * 0.64, s * 0.45, s * 0.85, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.restore();
+
+    // Honey-gold rounded bee body
+    const bodyGrad = g.createLinearGradient(-s * 1.15, 0, s * 1.15, 0);
+    bodyGrad.addColorStop(0, isDark ? "#F9C462" : "#EA9E2B");
+    bodyGrad.addColorStop(0.65, isDark ? "#E88B38" : "#D97524");
+    bodyGrad.addColorStop(1, isDark ? "#26201B" : "#1B1714");
+
+    g.fillStyle = bodyGrad;
+    g.beginPath();
+    g.ellipse(0, 0, s * 1.18, s * 0.72, 0, 0, Math.PI * 2);
+    g.fill();
+
+    // Crisp charcoal stripes baked once inside sprite
+    g.save();
+    g.beginPath();
+    g.ellipse(0, 0, s * 1.18, s * 0.72, 0, 0, Math.PI * 2);
+    g.clip();
+    g.fillStyle = isDark ? "#1B1613" : "#181411";
+    g.fillRect(-s * 0.56, -s, s * 0.28, s * 2);
+    g.fillRect(-s * 0.04, -s, s * 0.28, s * 2);
+    g.fillRect(s * 0.54, -s, s * 0.6, s * 2);
+    g.restore();
+
+    return c;
+  });
+}
+
+interface WordAsset {
+  points: Point[];
+  glowLight: HTMLCanvasElement;
+  glowDark: HTMLCanvasElement;
+}
+
+/**
+ * Samples balanced letter points and pre-renders soft glow bitmaps ONCE per word/resize
+ * so zero shadowBlur or text rasterization ever runs during animation frames.
+ */
+function buildWordAsset(
   word: string,
   width: number,
   height: number,
   targetCount: number
-): Point[] {
-  const off = document.createElement("canvas");
+): WordAsset {
   const w = Math.max(320, Math.floor(width));
-  const h = Math.max(160, Math.floor(height));
+  const h = Math.max(176, Math.floor(height));
+
+  const maxWordWidth = Math.min(w * 0.78, 700);
+  const baseFontSize = Math.min(
+    h * 0.56,
+    maxWordWidth / Math.max(word.length * 0.78, 3.2)
+  );
+  const fontSize = Math.max(42, Math.min(92, Math.round(baseFontSize)));
+  const letterSpacing = Math.round(fontSize * 0.15);
+  const fontSpec = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif`;
+
+  const off = document.createElement("canvas");
   off.width = w;
   off.height = h;
   const octx = off.getContext("2d");
-  if (!octx) return [];
 
-  // Scale typography cleanly to viewport width & word length
-  const maxWordWidth = Math.min(w * 0.78, 720);
-  const baseFontSize = Math.min(h * 0.56, maxWordWidth / Math.max(word.length * 0.78, 3.2));
-  const fontSize = Math.max(42, Math.min(96, Math.round(baseFontSize)));
-  const letterSpacing = Math.round(fontSize * 0.14);
+  const drawTrackedText = (
+    ctx: CanvasRenderingContext2D,
+    fillStyle: string,
+    shadowColor?: string,
+    shadowBlur = 0
+  ) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = fontSpec;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = fillStyle;
+    if (shadowColor && shadowBlur > 0) {
+      ctx.shadowColor = shadowColor;
+      ctx.shadowBlur = shadowBlur;
+    }
+    const chars = word.split("");
+    const widths = chars.map((ch) => ctx.measureText(ch).width);
+    const totalWidth =
+      widths.reduce((sum, cw) => sum + cw, 0) +
+      letterSpacing * Math.max(0, chars.length - 1);
+    let cursorX = (w - totalWidth) / 2;
+    const centerY = h * 0.56;
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], cursorX + widths[i] / 2, centerY);
+      cursorX += widths[i] + letterSpacing;
+    }
+  };
 
-  octx.clearRect(0, 0, w, h);
-  octx.fillStyle = "#000000";
-  octx.textAlign = "center";
-  octx.textBaseline = "middle";
-  octx.font = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif`;
-
-  // Measure individual glyphs with custom tracking so letters have airy breathing room
-  const chars = word.split("");
-  const widths = chars.map((ch) => octx.measureText(ch).width);
-  const totalWidth =
-    widths.reduce((sum, cw) => sum + cw, 0) +
-    letterSpacing * Math.max(0, chars.length - 1);
-
-  let cursorX = (w - totalWidth) / 2;
-  const centerY = h * 0.56;
-
-  for (let i = 0; i < chars.length; i++) {
-    const cw = widths[i];
-    octx.fillText(chars[i], cursorX + cw / 2, centerY);
-    cursorX += cw + letterSpacing;
-  }
-
-  const imageData = octx.getImageData(0, 0, w, h).data;
   const candidates: Point[] = [];
-  const step = Math.max(3, Math.round(fontSize / 17));
-
-  for (let y = 0; y < h; y += step) {
-    for (let x = 0; x < w; x += step) {
-      const alpha = imageData[(y * w + x) * 4 + 3];
-      if (alpha > 130) {
-        candidates.push({ x, y });
+  if (octx) {
+    drawTrackedText(octx, "#000000");
+    const imageData = octx.getImageData(0, 0, w, h).data;
+    const step = Math.max(3, Math.round(fontSize / 16));
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        if (imageData[(y * w + x) * 4 + 3] > 130) {
+          candidates.push({ x, y });
+        }
       }
     }
   }
 
-  if (candidates.length === 0) return [];
-
-  // Evenly pick targetCount points across candidates so every letter gets balanced coverage
-  if (candidates.length <= targetCount) {
-    const result: Point[] = [];
-    for (let i = 0; i < targetCount; i++) {
-      const base = candidates[i % candidates.length];
-      result.push({
-        x: base.x + (Math.random() - 0.5) * 2,
-        y: base.y + (Math.random() - 0.5) * 2,
+  let points: Point[] = [];
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+    if (candidates.length <= targetCount) {
+      points = Array.from({ length: targetCount }, (_, i) => {
+        const base = candidates[i % candidates.length];
+        return { x: base.x, y: base.y };
+      });
+    } else {
+      const stride = candidates.length / targetCount;
+      points = Array.from({ length: targetCount }, (_, i) => {
+        const idx = Math.min(
+          candidates.length - 1,
+          Math.floor(i * stride + stride * 0.5)
+        );
+        return candidates[idx];
       });
     }
-    return result;
   }
 
-  // Sort by x (column-major) then subsample uniformly for crisp stroke density across all letters
-  candidates.sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
-  const sampled: Point[] = [];
-  const stride = candidates.length / targetCount;
-  for (let i = 0; i < targetCount; i++) {
-    const idx = Math.min(
-      candidates.length - 1,
-      Math.floor(i * stride + stride * 0.5)
+  const glowLight = document.createElement("canvas");
+  glowLight.width = w;
+  glowLight.height = h;
+  const gl = glowLight.getContext("2d");
+  if (gl) {
+    drawTrackedText(
+      gl,
+      "rgba(217, 138, 28, 0.95)",
+      "rgba(217, 138, 28, 0.9)",
+      16
     );
-    sampled.push(candidates[idx]);
   }
-  return sampled;
+
+  const glowDark = document.createElement("canvas");
+  glowDark.width = w;
+  glowDark.height = h;
+  const gd = glowDark.getContext("2d");
+  if (gd) {
+    drawTrackedText(
+      gd,
+      "rgba(248, 190, 92, 0.95)",
+      "rgba(248, 174, 72, 0.95)",
+      18
+    );
+  }
+
+  return { points, glowLight, glowDark };
 }
 
 /**
- * Organic 60fps canvas swarm of honey-gold & charcoal bees at the bottom of the login page.
- * Periodically converges from across the horizon to spell "TICKED", "FOCUS", "DONE", "CALM",
- * and "PLAN" in living, wing-fluttering bee formations before diverging outward again.
+ * Silky-smooth, zero-lag canvas bee swarm along the bottom of the login page.
+ * Pre-renders bee sprites and word glows offscreen, then uses C2-continuous curved
+ * staggered easing to smoothly converge into TICKED, FOCUS, DONE, CALM, and PLAN
+ * and gracefully diverge outward across the warm horizon.
  */
 export function BeeSwarmFooter() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -126,7 +275,7 @@ export function BeeSwarmFooter() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
     const mqReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -139,28 +288,48 @@ export function BeeSwarmFooter() {
     let width = 0;
     let height = 0;
     let dpr = 1;
-    let beeCount = 108;
+    let beeCount = 88;
     let bees: Bee[] = [];
-    let wordPointCache: Point[][] = [];
+    let wordAssets: WordAsset[] = [];
+    let lightSprites: HTMLCanvasElement[] = [];
+    let darkSprites: HTMLCanvasElement[] = [];
     let wordIndex = 0;
 
-    const assignWordTargets = (idx: number) => {
-      const pts = wordPointCache[idx];
-      if (!pts || pts.length === 0) return;
-      // Pair bees to targets sorted by X so the swarm flows naturally without chaotic crossing
-      const sortedBees = [...bees].sort((a, b) => a.x - b.x);
-      const sortedPts = [...pts].sort((a, b) => a.x - b.x);
-      for (let i = 0; i < sortedBees.length; i++) {
-        const pt = sortedPts[i % sortedPts.length];
-        sortedBees[i].targetX = pt.x;
-        sortedBees[i].targetY = pt.y;
-      }
-    };
+    // Track theme via MutationObserver instead of querying classList every frame
+    let isDark = document.documentElement.classList.contains("dark");
+    const themeObserver = new MutationObserver(() => {
+      isDark = document.documentElement.classList.contains("dark");
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
 
-    const assignScatterTargets = () => {
-      for (const bee of bees) {
-        bee.scatterX = width * (0.04 + Math.random() * 0.92);
+    const assignNextWordAndScatter = (idx: number, useCurrentAsFrom: boolean) => {
+      const asset = wordAssets[idx];
+      if (!asset || asset.points.length === 0) return;
+
+      const sortedBees = [...bees].sort((a, b) => a.x - b.x);
+      const sortedPts = [...asset.points].sort((a, b) => a.x - b.x);
+
+      for (let i = 0; i < sortedBees.length; i++) {
+        const bee = sortedBees[i];
+        const pt = sortedPts[i % sortedPts.length];
+        if (useCurrentAsFrom) {
+          bee.fromX = bee.x;
+          bee.fromY = bee.y;
+        }
+        bee.wordX = pt.x;
+        bee.wordY = pt.y;
+        // Spread scatter destinations organically across the whole horizon band
+        const normX = i / Math.max(1, sortedBees.length - 1);
+        const jitterX = (Math.random() - 0.5) * 0.24;
+        bee.scatterX =
+          width * Math.max(0.04, Math.min(0.96, 0.06 + normX * 0.88 + jitterX));
         bee.scatterY = height * (0.14 + Math.random() * 0.74);
+        // Gentle left-to-right staggered wave (0..0.16)
+        bee.stagger = normX * 0.15 + Math.random() * 0.04;
+        bee.arcBend = (Math.random() - 0.5) * 76;
       }
     };
 
@@ -173,184 +342,69 @@ export function BeeSwarmFooter() {
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      beeCount = width < 640 ? 68 : width < 1024 ? 92 : 114;
-      wordPointCache = SWARM_WORDS.map((word) =>
-        sampleWordPoints(word, width, height, beeCount)
+      lightSprites = buildBeeSprites(false, dpr);
+      darkSprites = buildBeeSprites(true, dpr);
+
+      beeCount = width < 640 ? 60 : width < 1024 ? 78 : 92;
+      wordAssets = SWARM_WORDS.map((word) =>
+        buildWordAsset(word, width, height, beeCount)
       );
 
-      if (bees.length !== beeCount) {
-        const initialPts = wordPointCache[wordIndex] ?? [];
-        bees = Array.from({ length: beeCount }, (_, i) => {
-          const pt = initialPts[i % Math.max(1, initialPts.length)] ?? {
-            x: width * 0.5,
-            y: height * 0.56,
-          };
-          return {
-            x: reducedMotion ? pt.x : Math.random() * width,
-            y: reducedMotion
-              ? pt.y
-              : height * (0.18 + Math.random() * 0.7),
-            vx: (Math.random() - 0.5) * 1.4,
-            vy: (Math.random() - 0.5) * 0.8,
-            size: (width < 640 ? 2.3 : 2.6) + Math.random() * 1.15,
-            wingPhase: Math.random() * Math.PI * 2,
-            wingSpeed: 0.48 + Math.random() * 0.24,
-            buzzPhase: Math.random() * Math.PI * 2,
-            targetX: pt.x,
-            targetY: pt.y,
-            scatterX: width * (0.04 + Math.random() * 0.92),
-            scatterY: height * (0.14 + Math.random() * 0.74),
-            scatterAngle: Math.random() * Math.PI * 2,
-            scatterSpeed: (0.02 + Math.random() * 0.025) * (i % 2 === 0 ? 1 : -1),
-            trail: [],
-          };
-        });
-      } else {
-        assignWordTargets(wordIndex);
-        assignScatterTargets();
-      }
+      const firstPts = wordAssets[wordIndex]?.points ?? [];
+      bees = Array.from({ length: beeCount }, (_, i) => {
+        const pt = firstPts[i % Math.max(1, firstPts.length)] ?? {
+          x: width * 0.5,
+          y: height * 0.56,
+        };
+        const startX = reducedMotion
+          ? pt.x
+          : width * (0.04 + Math.random() * 0.92);
+        const startY = reducedMotion
+          ? pt.y
+          : height * (0.16 + Math.random() * 0.72);
+        return {
+          x: startX,
+          y: startY,
+          prevX: startX,
+          prevY: startY,
+          heading: -0.25,
+          scale: (width < 640 ? 0.64 : 0.72) + Math.random() * 0.26,
+          wingPhase: Math.random() * SPRITE_FRAMES,
+          wingSpeed: 0.42 + Math.random() * 0.18,
+          buzzPhase: Math.random() * Math.PI * 2,
+          stagger: 0,
+          arcBend: (Math.random() - 0.5) * 72,
+          fromX: startX,
+          fromY: startY,
+          wordX: pt.x,
+          wordY: pt.y,
+          scatterX: width * (0.04 + Math.random() * 0.92),
+          scatterY: height * (0.14 + Math.random() * 0.74),
+          driftPhase: Math.random() * Math.PI * 2,
+          driftRadiusX: 12 + Math.random() * 18,
+          driftRadiusY: 6 + Math.random() * 11,
+        };
+      });
+
+      assignNextWordAndScatter(wordIndex, false);
     };
 
     rebuildScene();
-    window.addEventListener("resize", rebuildScene);
 
-    const drawBee = (bee: Bee, isDark: boolean, isHoldingWord: boolean) => {
-      const speed = Math.hypot(bee.vx, bee.vy);
-      // When settled in a letterform, orient gently upward-right so the silhouette reads cleanly
-      const heading =
-        isHoldingWord && speed < 0.7
-          ? -0.25 + Math.sin(bee.buzzPhase) * 0.18
-          : Math.atan2(bee.vy, bee.vx);
-      const s = bee.size;
-
-      // Soft warm pollen trail only while actively flying
-      if (!isHoldingWord && bee.trail.length > 1) {
-        ctx.beginPath();
-        ctx.moveTo(bee.trail[0].x, bee.trail[0].y);
-        for (let t = 1; t < bee.trail.length; t++) {
-          ctx.lineTo(bee.trail[t].x, bee.trail[t].y);
-        }
-        ctx.strokeStyle = isDark
-          ? "rgba(245, 178, 86, 0.14)"
-          : "rgba(217, 138, 28, 0.13)";
-        ctx.lineWidth = Math.max(0.9, s * 0.28);
-        ctx.lineCap = "round";
-        ctx.stroke();
-      }
-
-      ctx.save();
-      ctx.translate(bee.x, bee.y);
-      ctx.rotate(heading);
-
-      // Subtle warm firefly-honey aura in dark mode
-      if (isDark) {
-        const aura = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 2.8);
-        aura.addColorStop(0, "rgba(255, 190, 96, 0.28)");
-        aura.addColorStop(1, "rgba(255, 190, 96, 0)");
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Fluttering translucent wings
-      const wingFlutter = Math.sin(bee.wingPhase) * 0.52;
-      ctx.fillStyle = isDark
-        ? "rgba(255, 248, 236, 0.52)"
-        : "rgba(255, 252, 245, 0.82)";
-      ctx.strokeStyle = isDark
-        ? "rgba(255, 240, 214, 0.2)"
-        : "rgba(45, 38, 30, 0.16)";
-      ctx.lineWidth = 0.5;
-
-      ctx.save();
-      ctx.translate(-s * 0.08, -s * 0.34);
-      ctx.rotate(-0.62 + wingFlutter);
-      ctx.beginPath();
-      ctx.ellipse(0, -s * 0.62, s * 0.44, s * 0.82, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(-s * 0.08, s * 0.34);
-      ctx.rotate(0.62 - wingFlutter);
-      ctx.beginPath();
-      ctx.ellipse(0, s * 0.62, s * 0.44, s * 0.82, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      // Honey-gold rounded bee body
-      const bodyGrad = ctx.createLinearGradient(-s * 1.15, 0, s * 1.15, 0);
-      bodyGrad.addColorStop(0, isDark ? "#F8BE5C" : "#E59A2B");
-      bodyGrad.addColorStop(0.62, isDark ? "#E88B38" : "#D97524");
-      bodyGrad.addColorStop(1, isDark ? "#2A231E" : "#1D1916");
-
-      ctx.fillStyle = bodyGrad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, s * 1.18, s * 0.72, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Crisp charcoal stripes clipped inside the body
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(0, 0, s * 1.18, s * 0.72, 0, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = isDark ? "#1B1613" : "#191512";
-      ctx.fillRect(-s * 0.56, -s, s * 0.28, s * 2);
-      ctx.fillRect(-s * 0.04, -s, s * 0.28, s * 2);
-      ctx.fillRect(s * 0.54, -s, s * 0.58, s * 2);
-      ctx.restore();
-
-      ctx.restore();
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(rebuildScene, 140);
     };
+    window.addEventListener("resize", onResize);
 
-    // Soft glowing ghost echo of the formed word during the peak hold phase
-    const drawWordAura = (word: string, alpha: number, isDark: boolean) => {
-      if (alpha <= 0.004) return;
-      const maxWordWidth = Math.min(width * 0.78, 720);
-      const baseFontSize = Math.min(
-        height * 0.56,
-        maxWordWidth / Math.max(word.length * 0.78, 3.2)
-      );
-      const fontSize = Math.max(42, Math.min(96, Math.round(baseFontSize)));
-      const letterSpacing = Math.round(fontSize * 0.14);
-
-      ctx.save();
-      ctx.font = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = isDark
-        ? `rgba(248, 190, 92, ${alpha})`
-        : `rgba(217, 138, 28, ${alpha * 0.85})`;
-      ctx.shadowColor = isDark
-        ? `rgba(248, 174, 72, ${alpha * 2.2})`
-        : `rgba(217, 138, 28, ${alpha * 1.8})`;
-      ctx.shadowBlur = 18;
-
-      const chars = word.split("");
-      const widths = chars.map((ch) => ctx.measureText(ch).width);
-      const totalWidth =
-        widths.reduce((sum, cw) => sum + cw, 0) +
-        letterSpacing * Math.max(0, chars.length - 1);
-
-      let cursorX = (width - totalWidth) / 2;
-      const centerY = height * 0.56;
-      for (let i = 0; i < chars.length; i++) {
-        const cw = widths[i];
-        ctx.fillText(chars[i], cursorX + cw / 2, centerY);
-        cursorX += cw + letterSpacing;
-      }
-      ctx.restore();
-    };
-
-    // Cycle per word (~10.4s):
-    // 0.00 -> 0.30: Converge into word
-    // 0.30 -> 0.66: Hold & hum as crisp spelled word
-    // 0.66 -> 0.90: Diverge burst across the horizon
-    // 0.90 -> 1.00: Organic swarm drift before converging into next word
-    const CYCLE_SECONDS = 10.4;
+    // Smooth 11-second cycle per word:
+    // 0.00 -> 0.34: Silky staggered curved convergence into the spelled word
+    // 0.34 -> 0.64: Calm hovering hum in crystal-clear word formation
+    // 0.64 -> 0.96: Silky staggered curved divergence outward across the horizon
+    // 0.96 -> 1.00: Brief gentle free-drift poise before seamlessly converging into next word
+    const CYCLE_SECONDS = 11.0;
+    const SPRITE_DRAW_SIZE = 26;
     let elapsed = 0;
     let lastTime = performance.now();
     let rafId = 0;
@@ -362,16 +416,36 @@ export function BeeSwarmFooter() {
         return;
       }
 
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.04, (now - lastTime) / 1000);
       lastTime = now;
-      const isDark = document.documentElement.classList.contains("dark");
 
       ctx.clearRect(0, 0, width, height);
+      const sprites = isDark ? darkSprites : lightSprites;
+      const activeAsset = wordAssets[wordIndex];
 
       if (reducedMotion) {
-        drawWordAura(SWARM_WORDS[0], 0.1, isDark);
-        for (const bee of bees) {
-          drawBee(bee, isDark, true);
+        if (activeAsset) {
+          ctx.globalAlpha = 0.11;
+          ctx.drawImage(
+            isDark ? activeAsset.glowDark : activeAsset.glowLight,
+            0,
+            0,
+            width,
+            height
+          );
+          ctx.globalAlpha = 1;
+        }
+        const staticSprite = sprites[0];
+        for (let i = 0; i < bees.length; i++) {
+          const bee = bees[i];
+          const drawSize = SPRITE_DRAW_SIZE * bee.scale;
+          ctx.drawImage(
+            staticSprite,
+            bee.wordX - drawSize * 0.5,
+            bee.wordY - drawSize * 0.5,
+            drawSize,
+            drawSize
+          );
         }
         return;
       }
@@ -382,109 +456,125 @@ export function BeeSwarmFooter() {
 
       if (curCycle !== prevCycle) {
         wordIndex = (wordIndex + 1) % SWARM_WORDS.length;
-        assignWordTargets(wordIndex);
-        assignScatterTargets();
+        assignNextWordAndScatter(wordIndex, true);
       }
 
       const phaseT = (elapsed % CYCLE_SECONDS) / CYCLE_SECONDS;
-      const isConverging = phaseT < 0.66;
-      const isHolding = phaseT >= 0.28 && phaseT < 0.66;
-      const isDivergeBurst = phaseT >= 0.66 && phaseT < 0.72;
 
-      // Smooth fade-in / fade-out honey aura behind the formed letters during hold
-      let auraAlpha = 0;
-      if (phaseT >= 0.24 && phaseT < 0.68) {
-        const holdProgress = (phaseT - 0.24) / (0.68 - 0.24);
-        auraAlpha = Math.sin(holdProgress * Math.PI) * 0.12;
+      // Blit pre-rendered soft word glow smoothly during the hold window (zero shadowBlur cost!)
+      if (activeAsset && phaseT >= 0.28 && phaseT <= 0.68) {
+        const glowT = (phaseT - 0.28) / 0.4;
+        const glowAlpha = Math.sin(glowT * Math.PI) * (isDark ? 0.14 : 0.11);
+        if (glowAlpha > 0.005) {
+          ctx.globalAlpha = glowAlpha;
+          ctx.drawImage(
+            isDark ? activeAsset.glowDark : activeAsset.glowLight,
+            0,
+            0,
+            width,
+            height
+          );
+          ctx.globalAlpha = 1;
+        }
       }
-      drawWordAura(SWARM_WORDS[wordIndex], auraAlpha, isDark);
 
       const dtScale = dt * 60;
 
       for (let i = 0; i < bees.length; i++) {
         const bee = bees[i];
-        bee.wingPhase += bee.wingSpeed * dtScale;
-        bee.buzzPhase += 0.08 * dtScale;
-        bee.scatterAngle += bee.scatterSpeed * dtScale;
+        bee.prevX = bee.x;
+        bee.prevY = bee.y;
+        bee.wingPhase = (bee.wingPhase + bee.wingSpeed * dtScale) % SPRITE_FRAMES;
+        bee.buzzPhase += 0.065 * dtScale;
+        bee.driftPhase += 0.022 * dtScale;
 
-        if (isConverging) {
-          // Delicate hover buzz while locked into the letterforms so text stays crystal clear
-          const buzzAmp = isHolding ? 1.15 : 0.4;
-          const goalX = bee.targetX + Math.cos(bee.buzzPhase + i) * buzzAmp;
-          const goalY =
-            bee.targetY + Math.sin(bee.buzzPhase * 1.17 + i) * buzzAmp;
+        const hoverX = Math.cos(bee.buzzPhase) * 0.95;
+        const hoverY = Math.sin(bee.buzzPhase * 1.19) * 0.95;
 
-          const dx = goalX - bee.x;
-          const dy = goalY - bee.y;
+        const driftX = Math.cos(bee.driftPhase) * bee.driftRadiusX;
+        const driftY = Math.sin(bee.driftPhase * 1.13) * bee.driftRadiusY;
 
-          const pull = isHolding ? 0.18 : 0.095;
-          bee.vx += dx * pull * dtScale;
-          bee.vy += dy * pull * dtScale;
+        let settled = false;
 
-          const damp = Math.pow(isHolding ? 0.72 : 0.82, dtScale);
-          bee.vx *= damp;
-          bee.vy *= damp;
+        if (phaseT < 0.36) {
+          // Smooth staggered curved convergence: fromPos -> wordPos
+          const localT = clamp01((phaseT - bee.stagger * 0.72) / 0.23);
+          const e = smootherstep(localT);
+          const arc = Math.sin(e * Math.PI) * bee.arcBend;
+
+          // Perpendicular curve offset for graceful sweeping ribbons
+          const dx = bee.wordX - bee.fromX;
+          const dy = bee.wordY - bee.fromY;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const perpX = -dy / len;
+          const perpY = dx / len;
+
+          bee.x = bee.fromX + dx * e + perpX * arc + hoverX * e;
+          bee.y = bee.fromY + dy * e + perpY * arc + hoverY * e;
+          settled = localT >= 0.98;
+        } else if (phaseT < 0.62) {
+          // Calm hovering hum locked cleanly into the spelled word
+          bee.x = bee.wordX + hoverX;
+          bee.y = bee.wordY + hoverY;
+          settled = true;
         } else {
-          // Initial outward impulse right as the word breaks apart
-          if (isDivergeBurst) {
-            const outX = bee.x - width * 0.5;
-            const outY = bee.y - height * 0.56;
-            const outDist = Math.max(20, Math.hypot(outX, outY));
-            bee.vx += ((outX / outDist) * 0.55 + Math.cos(i * 1.7) * 0.35) * dtScale;
-            bee.vy += ((outY / outDist) * 0.45 + Math.sin(i * 1.3) * 0.3) * dtScale;
-          }
+          // Smooth staggered curved divergence: wordPos -> scatterPos + gentle organic drift
+          const localT = clamp01((phaseT - 0.62 - bee.stagger * 0.7) / 0.25);
+          const e = smootherstep(localT);
+          const arc = Math.sin(e * Math.PI) * -bee.arcBend;
 
-          const goalX = bee.scatterX + Math.cos(bee.scatterAngle) * 32;
-          const goalY = bee.scatterY + Math.sin(bee.scatterAngle) * 18;
-          const dx = goalX - bee.x;
-          const dy = goalY - bee.y;
+          const destX = bee.scatterX + driftX * e;
+          const destY = bee.scatterY + driftY * e;
+          const dx = destX - bee.wordX;
+          const dy = destY - bee.wordY;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const perpX = -dy / len;
+          const perpY = dx / len;
 
-          bee.vx +=
-            (dx * 0.012 + Math.cos(bee.wingPhase * 0.22 + i) * 0.12) * dtScale;
-          bee.vy +=
-            (dy * 0.012 + Math.sin(bee.wingPhase * 0.27 + i) * 0.12) * dtScale;
-
-          const damp = Math.pow(0.935, dtScale);
-          bee.vx *= damp;
-          bee.vy *= damp;
+          bee.x = bee.wordX + dx * e + perpX * arc + hoverX * (1 - e);
+          bee.y = bee.wordY + dy * e + perpY * arc + hoverY * (1 - e);
         }
 
-        const speed = Math.hypot(bee.vx, bee.vy);
-        const maxSpeed = isHolding ? 4.5 : 8.5;
-        if (speed > maxSpeed) {
-          bee.vx = (bee.vx / speed) * maxSpeed;
-          bee.vy = (bee.vy / speed) * maxSpeed;
-        }
+        // Smoothly steer heading along instantaneous velocity (or calm upward-right poise when settled)
+        const vx = bee.x - bee.prevX;
+        const vy = bee.y - bee.prevY;
+        const speedSq = vx * vx + vy * vy;
+        const desiredHeading =
+          settled || speedSq < 0.08
+            ? -0.26 + Math.sin(bee.buzzPhase * 0.8) * 0.14
+            : Math.atan2(vy, vx);
+        bee.heading = lerpAngle(bee.heading, desiredHeading, Math.min(1, 0.22 * dtScale));
 
-        bee.x += bee.vx * dtScale;
-        bee.y += bee.vy * dtScale;
+        const sprite = sprites[Math.floor(bee.wingPhase) % SPRITE_FRAMES];
+        const drawSize = SPRITE_DRAW_SIZE * bee.scale;
+        const halfDraw = drawSize * 0.5;
 
-        // Soft vertical guard rails
-        if (bee.y < 10) {
-          bee.y = 10;
-          bee.vy = Math.abs(bee.vy) * 0.4;
-        } else if (bee.y > height - 10) {
-          bee.y = height - 10;
-          bee.vy = -Math.abs(bee.vy) * 0.4;
-        }
-
-        if (isHolding) {
-          bee.trail.length = 0;
-        } else {
-          bee.trail.push({ x: bee.x, y: bee.y });
-          if (bee.trail.length > 6) bee.trail.shift();
-        }
-
-        drawBee(bee, isDark, isHolding);
+        // Fast GPU transform + single sprite blit (zero path/gradient/clip allocations!)
+        const cos = Math.cos(bee.heading);
+        const sin = Math.sin(bee.heading);
+        ctx.setTransform(
+          cos * dpr,
+          sin * dpr,
+          -sin * dpr,
+          cos * dpr,
+          bee.x * dpr,
+          bee.y * dpr
+        );
+        ctx.drawImage(sprite, -halfDraw, -halfDraw, drawSize, drawSize);
       }
+
+      // Restore base transform once after batch drawing all bees
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
     rafId = window.requestAnimationFrame(frame);
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", rebuildScene);
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener("resize", onResize);
       mqReduced.removeEventListener("change", onMotionChange);
+      themeObserver.disconnect();
     };
   }, []);
 
@@ -495,7 +585,7 @@ export function BeeSwarmFooter() {
     >
       {/* Soft warm honey-gold horizon mist grounding the swarm */}
       <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-amber-300/[0.16] via-amber-200/[0.06] to-transparent dark:from-amber-500/[0.11] dark:via-ember-500/[0.04] dark:to-transparent" />
-      <canvas ref={canvasRef} className="h-full w-full" />
+      <canvas ref={canvasRef} className="h-full w-full will-change-transform" />
     </div>
   );
 }
