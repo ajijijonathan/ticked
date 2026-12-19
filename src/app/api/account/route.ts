@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  attachSessionCookie,
   clearSessionCookie,
   getCurrentUser,
   hashPassword,
@@ -34,7 +35,11 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const updateData: { name?: string | null; passwordHash?: string } = {};
+    const updateData: {
+      name?: string | null;
+      passwordHash?: string;
+      sessionVersion?: { increment: number };
+    } = {};
 
     if (parsed.data.name !== undefined) {
       updateData.name =
@@ -43,6 +48,7 @@ export async function PATCH(request: Request) {
           : null;
     }
 
+    let passwordUpdated = false;
     if (parsed.data.newPassword !== undefined) {
       const record = await prisma.user.findUnique({
         where: { id: user.id },
@@ -70,6 +76,8 @@ export async function PATCH(request: Request) {
       }
 
       updateData.passwordHash = await hashPassword(parsed.data.newPassword);
+      updateData.sessionVersion = { increment: 1 };
+      passwordUpdated = true;
     }
 
     const updated = await prisma.user.update({
@@ -81,11 +89,12 @@ export async function PATCH(request: Request) {
         name: true,
         passwordHash: true,
         emailVerifiedAt: true,
+        sessionVersion: true,
         oauthAccounts: { select: { provider: true } },
       },
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         user: {
           id: updated.id,
@@ -103,6 +112,18 @@ export async function PATCH(request: Request) {
       },
       { status: 200 }
     );
+
+    // Re-issue the current browser's cookie with the incremented sessionVersion
+    // so this browser stays signed in while all other sessions are invalidated.
+    if (passwordUpdated) {
+      await attachSessionCookie(response, {
+        id: updated.id,
+        email: updated.email,
+        sessionVersion: updated.sessionVersion,
+      });
+    }
+
+    return response;
   } catch (error) {
     console.error("PATCH /api/account error:", error);
     return NextResponse.json(

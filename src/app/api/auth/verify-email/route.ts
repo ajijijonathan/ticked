@@ -1,10 +1,27 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { consumeAuthToken } from "@/lib/tokens";
 import { verifyEmailSchema } from "@/lib/validation";
 
+const FIFTEEN_MIN_MS = 15 * 60 * 1000;
+
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`verify:ip:${ip}`, {
+      limit: 15,
+      windowMs: FIFTEEN_MIN_MS,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many verification attempts. Please try again later." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(limit.retryAfterSeconds) },
+        }
+      );
+    }
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json(

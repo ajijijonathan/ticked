@@ -3,10 +3,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { fetchAccessibleLists } from "@/lib/list-access";
 
 function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  // Neutralize spreadsheet formula injection (CSV/DDE injection)
+  const neutralized = /^[\s]*[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\n\r]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
   }
-  return value;
+  return neutralized;
 }
 
 export async function GET(request: Request) {

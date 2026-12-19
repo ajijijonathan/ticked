@@ -14,6 +14,7 @@ model User {
   name            String?
   passwordHash    String?
   emailVerifiedAt DateTime?
+  sessionVersion  Int            @default(1)
   lists           List[]
   items           Item[]
   sharedLists     ListShare[]

@@ -33,9 +33,13 @@ export async function verifyPassword(
 
 export async function attachSessionCookie(
   response: NextResponse,
-  user: { id: string; email: string }
+  user: { id: string; email: string; sessionVersion?: number }
 ): Promise<void> {
-  const token = await signSessionToken({ userId: user.id, email: user.email });
+  const token = await signSessionToken({
+    userId: user.id,
+    email: user.email,
+    sessionVersion: user.sessionVersion ?? 1,
+  });
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -73,13 +77,14 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
       name: true,
       passwordHash: true,
       emailVerifiedAt: true,
+      sessionVersion: true,
       oauthAccounts: {
         select: { provider: true },
       },
     },
   });
 
-  if (!user) return null;
+  if (!user || user.sessionVersion !== session.sessionVersion) return null;
 
   return {
     id: user.id,

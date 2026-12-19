@@ -103,17 +103,23 @@ export async function GET(
             email: true,
             name: true,
             emailVerifiedAt: true,
+            sessionVersion: true,
           },
         },
       },
     });
 
-    let authenticatedUser: { id: string; email: string } | null = null;
+    let authenticatedUser: {
+      id: string;
+      email: string;
+      sessionVersion: number;
+    } | null = null;
 
     if (linked) {
       authenticatedUser = {
         id: linked.user.id,
         email: linked.user.email,
+        sessionVersion: linked.user.sessionVersion,
       };
     } else {
       if (!profile.email) {
@@ -132,6 +138,7 @@ export async function GET(
           email: true,
           name: true,
           emailVerifiedAt: true,
+          sessionVersion: true,
         },
       });
 
@@ -163,6 +170,7 @@ export async function GET(
         authenticatedUser = {
           id: existingUser.id,
           email: existingUser.email,
+          sessionVersion: existingUser.sessionVersion,
         };
       } else {
         const created = await prisma.user.create({
@@ -181,6 +189,7 @@ export async function GET(
           select: {
             id: true,
             email: true,
+            sessionVersion: true,
           },
         });
 

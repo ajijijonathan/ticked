@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getListAccess } from "@/lib/list-access";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { shareListSchema } from "@/lib/validation";
+
+const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
 interface RouteContext {
   params: Promise<{ listId: string }>;
@@ -64,6 +67,20 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json(
         { error: "Authentication required" },
         { status: 401 }
+      );
+    }
+
+    const inviteLimit = checkRateLimit(`share:user:${user.id}`, {
+      limit: 20,
+      windowMs: FIFTEEN_MIN_MS,
+    });
+    if (!inviteLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many share invitations. Please try again later." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(inviteLimit.retryAfterSeconds) },
+        }
       );
     }
 

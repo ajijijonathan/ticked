@@ -5,14 +5,30 @@ import {
   sendPasswordResetEmail,
 } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createAuthToken, isWithinTokenCooldown } from "@/lib/tokens";
 import { forgotPasswordSchema } from "@/lib/validation";
 
+const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 const GENERIC_SUCCESS_MESSAGE =
   "If an account exists for that email, a password reset link has been sent.";
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`forgot:ip:${ip}`, {
+      limit: 5,
+      windowMs: FIFTEEN_MIN_MS,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many reset requests. Please wait a few minutes." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(limit.retryAfterSeconds) },
+        }
+      );
+    }
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json(
@@ -76,9 +92,9 @@ export async function POST(request: Request) {
       {
         sent: delivery.sent,
         provider: delivery.provider,
-        message: delivery.sent
-          ? GENERIC_SUCCESS_MESSAGE
-          : "Email delivery (RESEND_API_KEY) is not configured yet — use the one-time reset link below.",
+        message: delivery.fallbackUrl
+          ? "Email delivery (RESEND_API_KEY) is not configured in local dev — use the one-time reset link below."
+          : GENERIC_SUCCESS_MESSAGE,
         ...(delivery.fallbackUrl ? { fallbackUrl: delivery.fallbackUrl } : {}),
       },
       { status: 200 }

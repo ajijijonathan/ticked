@@ -1,10 +1,28 @@
 import { NextResponse } from "next/server";
 import { attachSessionCookie, verifyPassword } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { loginSchema } from "@/lib/validation";
+
+const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const ipLimit = checkRateLimit(`login:ip:${ip}`, {
+      limit: 30,
+      windowMs: FIFTEEN_MIN_MS,
+    });
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many sign-in attempts. Please wait a few minutes." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(ipLimit.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json(
@@ -26,6 +44,20 @@ export async function POST(request: Request) {
 
     const { email, password } = parsed.data;
 
+    const pairLimit = checkRateLimit(`login:pair:${ip}:${email}`, {
+      limit: 10,
+      windowMs: FIFTEEN_MIN_MS,
+    });
+    if (!pairLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many sign-in attempts for this account. Please try again later." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(pairLimit.retryAfterSeconds) },
+        }
+      );
+    }
+
     const userRecord = await prisma.user.findUnique({
       where: { email },
       select: {
@@ -34,6 +66,7 @@ export async function POST(request: Request) {
         name: true,
         passwordHash: true,
         emailVerifiedAt: true,
+        sessionVersion: true,
         oauthAccounts: {
           select: { provider: true },
         },
@@ -42,17 +75,7 @@ export async function POST(request: Request) {
 
     const isValid = await verifyPassword(password, userRecord?.passwordHash);
     if (!userRecord || !isValid) {
-      if (userRecord && !userRecord.passwordHash && userRecord.oauthAccounts.length > 0) {
-        const providerNames = userRecord.oauthAccounts
-          .map((a) => (a.provider === "google" ? "Google" : a.provider === "facebook" ? "Facebook" : a.provider))
-          .join(" or ");
-        return NextResponse.json(
-          {
-            error: `This account uses ${providerNames} sign-in. Continue with ${providerNames}, or use Forgot Password to set a password.`,
-          },
-          { status: 401 }
-        );
-      }
+      // Uniform error message avoids revealing whether an email is registered or OAuth-only
       return NextResponse.json(
         { error: "Invalid email or password" },
         { status: 401 }
@@ -71,7 +94,11 @@ export async function POST(request: Request) {
     };
 
     const response = NextResponse.json({ user }, { status: 200 });
-    await attachSessionCookie(response, user);
+    await attachSessionCookie(response, {
+      id: userRecord.id,
+      email: userRecord.email,
+      sessionVersion: userRecord.sessionVersion,
+    });
     return response;
   } catch (error) {
     console.error("Login error:", error);

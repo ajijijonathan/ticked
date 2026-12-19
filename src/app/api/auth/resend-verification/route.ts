@@ -44,13 +44,23 @@ export async function POST(request: Request) {
       verifyUrl,
     });
 
+    if (!delivery.sent && !delivery.fallbackUrl) {
+      return NextResponse.json(
+        {
+          error:
+            "Email delivery is temporarily unavailable. Please try again later.",
+        },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       {
         sent: delivery.sent,
         provider: delivery.provider,
         message: delivery.sent
           ? `Verification email sent to ${user.email}.`
-          : "Email provider not configured yet — use the instant verification link below.",
+          : "Email provider not configured in local dev — use the instant verification link below.",
         ...(delivery.fallbackUrl ? { fallbackUrl: delivery.fallbackUrl } : {}),
       },
       { status: 200 }

@@ -4,32 +4,108 @@ export interface EmailDeliveryResult {
   fallbackUrl?: string;
 }
 
-export function getRequestOrigin(request?: Request): string {
-  if (request) {
-    const forwardedHost = request.headers.get("x-forwarded-host");
-    const forwardedProto = request.headers.get("x-forwarded-proto") ?? "https";
-    if (forwardedHost) {
-      return `${forwardedProto}://${forwardedHost}`;
-    }
-    try {
-      const url = new URL(request.url);
-      if (url.origin && url.origin !== "null") {
-        return url.origin;
-      }
-    } catch {
-      // Fall through to env fallbacks
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseOrigin(raw: string | undefined): { origin: string; host: string } | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return null;
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    const url = new URL(withProto);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return { origin: url.origin, host: url.host.toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+function getTrustedConfiguredOrigins(): Array<{ origin: string; host: string }> {
+  const candidates: Array<string | undefined> = [
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ];
+
+  const extra = process.env.ALLOWED_ORIGINS;
+  if (extra) {
+    for (const part of extra.split(",")) {
+      candidates.push(part);
     }
   }
 
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    return process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  const seen = new Set<string>();
+  const trusted: Array<{ origin: string; host: string }> = [];
+  for (const item of candidates) {
+    const parsed = parseOrigin(item);
+    if (parsed && !seen.has(parsed.host)) {
+      seen.add(parsed.host);
+      trusted.push(parsed);
+    }
   }
-  if (process.env.RENDER_EXTERNAL_URL) {
-    return process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, "");
+  return trusted;
+}
+
+/**
+ * Resolves a safe public origin for password-reset, email-verification, and OAuth links.
+ * In production, incoming Host / X-Forwarded-Host headers are ONLY accepted if they match
+ * an explicitly configured server origin (preventing Host Header Poisoning).
+ */
+export function getRequestOrigin(request?: Request): string {
+  const isProd = process.env.NODE_ENV === "production";
+  const trustedOrigins = getTrustedConfiguredOrigins();
+  const trustedByHost = new Map(trustedOrigins.map((t) => [t.host, t.origin]));
+
+  if (request) {
+    const forwardedHost = request.headers
+      .get("x-forwarded-host")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    const requestHost = (() => {
+      try {
+        return new URL(request.url).host.toLowerCase();
+      } catch {
+        return "";
+      }
+    })();
+
+    if (isProd) {
+      if (forwardedHost && trustedByHost.has(forwardedHost)) {
+        return trustedByHost.get(forwardedHost)!;
+      }
+      if (requestHost && trustedByHost.has(requestHost)) {
+        return trustedByHost.get(requestHost)!;
+      }
+    } else {
+      // Local development: allow localhost / 127.0.0.1 cleanly
+      const devHost = forwardedHost || requestHost;
+      if (
+        devHost &&
+        (devHost.startsWith("localhost") || devHost.startsWith("127.0.0.1"))
+      ) {
+        return `http://${devHost}`;
+      }
+      if (devHost && trustedByHost.has(devHost)) {
+        return trustedByHost.get(devHost)!;
+      }
+    }
   }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
+
+  if (trustedOrigins.length > 0) {
+    return trustedOrigins[0].origin;
   }
+
   return "http://localhost:3000";
 }
 
@@ -47,7 +123,13 @@ function buildBrandedEmailHtml(params: {
   ctaUrl: string;
   footerNote: string;
 }): string {
-  const { heading, greeting, body, ctaLabel, ctaUrl, footerNote } = params;
+  const heading = escapeHtml(params.heading);
+  const greeting = escapeHtml(params.greeting);
+  const body = escapeHtml(params.body);
+  const ctaLabel = escapeHtml(params.ctaLabel);
+  const ctaUrl = escapeHtml(params.ctaUrl);
+  const footerNote = escapeHtml(params.footerNote);
+
   return `<!doctype html>
 <html lang="en">
   <body style="margin:0;padding:32px 16px;background-color:#F5F2EB;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;color:#171614;">
@@ -88,8 +170,19 @@ async function sendViaResend(params: {
 }): Promise<EmailDeliveryResult> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
+    // Never expose live password-reset or verification tokens in HTTP responses in production
+    if (process.env.NODE_ENV === "production") {
+      console.error(
+        `[Ticked Security] RESEND_API_KEY is not configured in production; refusing to expose fallback link for ${params.to}.`
+      );
+      return {
+        sent: false,
+        provider: "fallback",
+      };
+    }
+
     console.info(
-      `[Ticked Email Fallback] RESEND_API_KEY not configured. Action link for ${params.to}: ${params.actionUrl}`
+      `[Ticked Email Dev Fallback] RESEND_API_KEY not configured. Action link for ${params.to}: ${params.actionUrl}`
     );
     return {
       sent: false,
@@ -168,7 +261,7 @@ export async function sendPasswordResetEmail(params: {
     footerNote:
       "If you didn't request a password reset, no changes have been made to your account.",
   });
-  const text = `${greeting}\n\nReset your Ticked password (expires in 1 hour, single-use):\n${params.resetUrl}\n\nIf you didn't request a password reset, you can safely ignore this email.`;
+  const text = `${greeting}\n\nReset your Ticked password (expires in 1 hour, single-use):\n${params.resetUrl}\n\nIf you didn't request a password reset, no changes have been made to your account.`;
 
   return sendViaResend({
     to: params.to,

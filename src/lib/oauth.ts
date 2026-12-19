@@ -26,7 +26,8 @@ export const OAUTH_STATE_COOKIE_NAME = "ticked_oauth_state";
 export const OAUTH_STATE_MAX_AGE_SECONDS = 60 * 10; // 10 minutes
 
 export function isOAuthProvider(value: string): value is OAuthProvider {
-  return value === "google" || value === "facebook";
+  // Currently locked to Google-only to minimize unused OAuth attack surface
+  return value === "google";
 }
 
 export function getOAuthProviderLabel(provider: OAuthProvider): string {
@@ -52,7 +53,7 @@ export function getOAuthConfig(
 export function getEnabledOAuthProviders(): Record<OAuthProvider, boolean> {
   return {
     google: Boolean(getOAuthConfig("google")),
-    facebook: Boolean(getOAuthConfig("facebook")),
+    facebook: false,
   };
 }
 
