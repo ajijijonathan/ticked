@@ -1,0 +1,238 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  body {
+    @apply bg-paper text-ink antialiased selection:bg-ember-500/20 selection:text-ink transition-colors duration-300 dark:bg-obsidian dark:text-[#F5F1E8] dark:selection:bg-ember-400/30 dark:selection:text-white;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* High-visibility keyboard focus rings for accessibility */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ember-500 dark:outline-ember-400;
+  }
+}
+
+@layer components {
+  .atelier-surface {
+    @apply border border-stone-900/[0.08] bg-paper-elevated/85 shadow-atelier-sm backdrop-blur-xl dark:border-[#FAF6F0]/[0.08] dark:bg-obsidian-card/80 dark:shadow-obsidian-card;
+  }
+
+  .atelier-glass-bar {
+    @apply border-b border-stone-900/[0.07] bg-paper/75 backdrop-blur-2xl dark:border-[#FAF6F0]/[0.07] dark:bg-obsidian/75;
+  }
+
+  .btn-ink {
+    @apply relative inline-flex items-center justify-center overflow-hidden rounded-xl bg-ink font-semibold text-[#FAF7F2] shadow-atelier-sm transition-all duration-200 hover:-translate-y-[1px] hover:bg-[#262421] hover:shadow-atelier-md active:translate-y-0 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-45 dark:bg-[#F5F1E8] dark:text-[#12110F] dark:hover:bg-white;
+  }
+
+  .btn-ink::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg,
+        transparent,
+        rgba(255, 255, 255, 0.22),
+        transparent);
+    transform: translateX(-120%) skewX(-18deg);
+    pointer-events: none;
+  }
+
+  .btn-ink:hover::after {
+    animation: shimmer-sweep 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Tactile fine grain texture for luxury paper/anodized depth */
+.atelier-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Radial architectural dot grid */
+.atelier-dot-grid {
+  background-image: radial-gradient(rgba(23, 22, 20, 0.11) 1px,
+      transparent 1px);
+  background-size: 26px 26px;
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 42%, #000 18%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 42%,
+      #000 18%,
+      transparent 85%);
+}
+
+.dark .atelier-dot-grid {
+  background-image: radial-gradient(rgba(250, 246, 240, 0.1) 1px,
+      transparent 1px);
+}
+
+/* Sky backdrop & flying birds motion (login / signup stage) */
+@keyframes bird-fly-a {
+  0% {
+    transform: translate3d(-14vw, 6vh, 0) scale(0.95);
+    opacity: 0;
+  }
+  7% {
+    opacity: 1;
+  }
+  28% {
+    transform: translate3d(24vw, -3vh, 0) scale(1);
+  }
+  55% {
+    transform: translate3d(58vw, 3vh, 0) scale(0.97);
+  }
+  82% {
+    transform: translate3d(90vw, -5vh, 0) scale(1.02);
+  }
+  93% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(114vw, -8vh, 0) scale(0.94);
+    opacity: 0;
+  }
+}
+
+@keyframes bird-fly-b {
+  0% {
+    transform: translate3d(-14vw, -2vh, 0) scale(0.92);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(30vw, 5vh, 0) scale(0.98);
+  }
+  68% {
+    transform: translate3d(72vw, -4vh, 0) scale(1);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(114vw, 2vh, 0) scale(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes bird-wing-left {
+  0%,
+  100% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(24deg);
+  }
+}
+
+@keyframes bird-wing-right {
+  0%,
+  100% {
+    transform: rotate(18deg);
+  }
+  50% {
+    transform: rotate(-24deg);
+  }
+}
+
+@keyframes cloud-drift-slow {
+  0% {
+    transform: translate3d(-26vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(122vw, 0, 0);
+  }
+}
+
+@keyframes star-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.15);
+  }
+}
+
+.sky-bird-a {
+  animation: bird-fly-a var(--flight-duration, 26s) linear var(--flight-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.sky-bird-b {
+  animation: bird-fly-b var(--flight-duration, 30s) linear var(--flight-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.sky-wing-left {
+  transform-box: fill-box;
+  transform-origin: 100% 65%;
+  animation: bird-wing-left var(--flap-duration, 0.72s) ease-in-out var(--flap-delay, 0s) infinite;
+}
+
+.sky-wing-right {
+  transform-box: fill-box;
+  transform-origin: 0% 65%;
+  animation: bird-wing-right var(--flap-duration, 0.72s) ease-in-out var(--flap-delay, 0s) infinite;
+}
+
+.sky-cloud {
+  animation: cloud-drift-slow var(--cloud-duration, 75s) linear var(--cloud-delay, 0s) infinite;
+  will-change: transform;
+}
+
+.sky-star {
+  animation: star-twinkle var(--twinkle-duration, 4s) ease-in-out var(--twinkle-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .animate-aurora-1,
+  .animate-aurora-2,
+  .animate-aurora-3,
+  .animate-rise-in,
+  .animate-fade-in,
+  .animate-slide-in-right,
+  .animate-cursor-blink,
+  .animate-float-slow,
+  .animate-check-draw,
+  .animate-ring-burst,
+  .sky-bird-a,
+  .sky-bird-b,
+  .sky-wing-left,
+  .sky-wing-right,
+  .sky-cloud,
+  .sky-star {
+    animation: none !important;
+  }
+}
+
+/* Minimal custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-stone-400/40 hover:bg-stone-500/60 dark:bg-white/10 dark:hover:bg-white/20;
+}
