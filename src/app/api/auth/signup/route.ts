@@ -79,6 +79,8 @@ export async function POST(request: Request) {
       email: created.email,
       name: created.name,
       emailVerified: Boolean(created.emailVerifiedAt),
+      hasPassword: true,
+      linkedProviders: [] as Array<"google" | "facebook">,
     };
 
     const response = NextResponse.json(

@@ -227,15 +227,24 @@ export const updateAccountSchema = z
       .optional(),
   })
   .refine(
-    (data) =>
-      data.name !== undefined ||
-      (data.currentPassword !== undefined && data.newPassword !== undefined),
-    { message: "Provide a name update or both current and new passwords" }
+    (data) => data.name !== undefined || data.newPassword !== undefined,
+    { message: "Provide a name update or a new password" }
   );
 
-export const deleteAccountSchema = z.object({
-  password: z.string().min(1, "Password is required to delete your account"),
-});
+export const deleteAccountSchema = z
+  .object({
+    password: z.string().min(1).optional(),
+    confirmEmail: z
+      .string()
+      .trim()
+      .email("Please enter a valid email address")
+      .transform((v) => v.toLowerCase())
+      .optional(),
+  })
+  .refine(
+    (data) => data.password !== undefined || data.confirmEmail !== undefined,
+    { message: "Password or confirmation email is required to delete your account" }
+  );
 
 export const forgotPasswordSchema = z.object({
   email: z

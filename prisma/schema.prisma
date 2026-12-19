@@ -9,17 +9,30 @@ datasource db {
 }
 
 model User {
-  id              String      @id @default(cuid())
-  email           String      @unique
+  id              String         @id @default(cuid())
+  email           String         @unique
   name            String?
-  passwordHash    String
+  passwordHash    String?
   emailVerifiedAt DateTime?
   lists           List[]
   items           Item[]
   sharedLists     ListShare[]
   authTokens      AuthToken[]
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  oauthAccounts   OAuthAccount[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  provider          String
+  providerAccountId String
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
 }
 
 model AuthToken {

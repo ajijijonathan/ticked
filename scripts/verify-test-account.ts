@@ -20,6 +20,10 @@ async function verify() {
     throw new Error(`Test account ${email} was not found in the database.`);
   }
 
+  if (!user.passwordHash) {
+    throw new Error(`Test account ${email} does not have a password hash.`);
+  }
+
   const passwordValid = await bcrypt.compare(expectedPassword, user.passwordHash);
   if (!passwordValid) {
     throw new Error(`Password verification failed for ${email}.`);

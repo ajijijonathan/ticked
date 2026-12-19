@@ -68,6 +68,7 @@ export function AccountSettingsModal({
   const [isSavingPassword, setIsSavingPassword] = useState(false);
 
   const [deletePassword, setDeletePassword] = useState("");
+  const [deleteEmailConfirm, setDeleteEmailConfirm] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [isTogglingReminders, setIsTogglingReminders] = useState(false);
@@ -78,6 +79,7 @@ export function AccountSettingsModal({
     setCurrentPassword("");
     setNewPassword("");
     setDeletePassword("");
+    setDeleteEmailConfirm("");
     setShowDeleteConfirm(false);
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -114,24 +116,35 @@ export function AccountSettingsModal({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPassword || newPassword.length < 8) return;
+    if (newPassword.length < 8) return;
+    if (user.hasPassword && !currentPassword) return;
     setIsSavingPassword(true);
     try {
+      const payload = user.hasPassword
+        ? { currentPassword, newPassword }
+        : { newPassword };
       const res = await fetch("/api/account", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showError(data.error ?? "Could not change password.");
+        showError(data.error ?? "Could not update password.");
         return;
+      }
+      if (data.user) {
+        onUserUpdated(data.user);
       }
       setCurrentPassword("");
       setNewPassword("");
-      showSuccess("Password updated securely.");
+      showSuccess(
+        user.hasPassword
+          ? "Password updated securely."
+          : "Password added to your account."
+      );
     } catch {
-      showError("Network error while changing password.");
+      showError("Network error while updating password.");
     } finally {
       setIsSavingPassword(false);
     }
@@ -139,13 +152,17 @@ export function AccountSettingsModal({
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deletePassword) return;
+    if (user.hasPassword && !deletePassword) return;
+    if (!user.hasPassword && !deleteEmailConfirm.trim()) return;
     setIsDeletingAccount(true);
     try {
+      const payload = user.hasPassword
+        ? { password: deletePassword }
+        : { confirmEmail: deleteEmailConfirm.trim() };
       const res = await fetch("/api/account", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: deletePassword }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -214,6 +231,14 @@ export function AccountSettingsModal({
                     Unverified
                   </span>
                 )}
+                {user.linkedProviders.map((provider) => (
+                  <span
+                    key={provider}
+                    className="inline-flex items-center rounded-full bg-stone-900/[0.07] px-2 py-0.5 font-mono text-[10px] font-semibold capitalize text-ink-soft dark:bg-white/10 dark:text-[#C4BDB3]"
+                  >
+                    {provider}
+                  </span>
+                ))}
               </div>
             </div>
           </div>
@@ -393,25 +418,37 @@ export function AccountSettingsModal({
             </div>
           </div>
 
-          {/* Change Password */}
+          {/* Change or Set Password */}
           <form
             onSubmit={handleChangePassword}
             className="space-y-3 border-t border-stone-900/[0.08] pt-5 dark:border-white/[0.08]"
           >
             <h3 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              Change Password
+              {user.hasPassword ? "Change Password" : "Add a Password"}
             </h3>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <input
-                type="password"
-                autoComplete="current-password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Current password"
-                required
-                className="block w-full rounded-xl border border-stone-900/15 bg-paper/70 px-3 py-2 text-xs text-ink placeholder-ink-muted focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/15 dark:bg-white/[0.04] dark:text-[#FAF7F2]"
-              />
+            {!user.hasPassword && (
+              <p className="text-xs text-ink-soft dark:text-[#9C958B]">
+                You signed up with a social provider. Set a password if you also
+                want to sign in with email and password.
+              </p>
+            )}
+            <div
+              className={`grid grid-cols-1 gap-2.5 ${
+                user.hasPassword ? "sm:grid-cols-2" : ""
+              }`}
+            >
+              {user.hasPassword && (
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Current password"
+                  required
+                  className="block w-full rounded-xl border border-stone-900/15 bg-paper/70 px-3 py-2 text-xs text-ink placeholder-ink-muted focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/15 dark:bg-white/[0.04] dark:text-[#FAF7F2]"
+                />
+              )}
               <input
                 type="password"
                 autoComplete="new-password"
@@ -426,11 +463,17 @@ export function AccountSettingsModal({
             <button
               type="submit"
               disabled={
-                isSavingPassword || !currentPassword || newPassword.length < 8
+                isSavingPassword ||
+                newPassword.length < 8 ||
+                (user.hasPassword && !currentPassword)
               }
               className="rounded-xl border border-stone-900/15 bg-paper px-4 py-2 text-xs font-semibold text-ink transition-colors hover:border-ember-500/50 hover:text-ember-600 disabled:opacity-45 dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:text-ember-300"
             >
-              {isSavingPassword ? "Updating..." : "Update password"}
+              {isSavingPassword
+                ? "Saving..."
+                : user.hasPassword
+                  ? "Update password"
+                  : "Set password"}
             </button>
           </form>
 
@@ -459,20 +502,38 @@ export function AccountSettingsModal({
                 className="mt-3 space-y-2.5 rounded-2xl border border-rose-500/25 bg-rose-500/[0.06] p-3.5"
               >
                 <p className="text-xs font-medium text-rose-800 dark:text-rose-200">
-                  Enter your password to permanently erase your account. This cannot be undone.
+                  {user.hasPassword
+                    ? "Enter your password to permanently erase your account. This cannot be undone."
+                    : `Type ${user.email} to permanently erase your account. This cannot be undone.`}
                 </p>
                 <div className="flex gap-2">
-                  <input
-                    type="password"
-                    required
-                    value={deletePassword}
-                    onChange={(e) => setDeletePassword(e.target.value)}
-                    placeholder="Confirm password"
-                    className="block flex-1 rounded-xl border border-rose-500/30 bg-paper-elevated px-3 py-1.5 text-xs text-ink focus:outline-none dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
-                  />
+                  {user.hasPassword ? (
+                    <input
+                      type="password"
+                      required
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      placeholder="Confirm password"
+                      className="block flex-1 rounded-xl border border-rose-500/30 bg-paper-elevated px-3 py-1.5 text-xs text-ink focus:outline-none dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
+                    />
+                  ) : (
+                    <input
+                      type="email"
+                      required
+                      value={deleteEmailConfirm}
+                      onChange={(e) => setDeleteEmailConfirm(e.target.value)}
+                      placeholder={user.email}
+                      className="block flex-1 rounded-xl border border-rose-500/30 bg-paper-elevated px-3 py-1.5 text-xs text-ink focus:outline-none dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
+                    />
+                  )}
                   <button
                     type="submit"
-                    disabled={isDeletingAccount || !deletePassword}
+                    disabled={
+                      isDeletingAccount ||
+                      (user.hasPassword
+                        ? !deletePassword
+                        : !deleteEmailConfirm.trim())
+                    }
                     className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                   >
                     {isDeletingAccount && (
@@ -485,6 +546,7 @@ export function AccountSettingsModal({
                     onClick={() => {
                       setShowDeleteConfirm(false);
                       setDeletePassword("");
+                      setDeleteEmailConfirm("");
                     }}
                     className="rounded-xl px-2.5 py-1.5 text-xs text-ink-soft hover:bg-stone-900/5 dark:text-[#A39C92]"
                   >

@@ -34,11 +34,23 @@ export async function POST(request: Request) {
         name: true,
         passwordHash: true,
         emailVerifiedAt: true,
+        oauthAccounts: {
+          select: { provider: true },
+        },
       },
     });
 
     const isValid = await verifyPassword(password, userRecord?.passwordHash);
     if (!userRecord || !isValid) {
+      if (userRecord && !userRecord.passwordHash && userRecord.oauthAccounts.length > 0) {
+        return NextResponse.json(
+          {
+            error:
+              "This account uses Google or Facebook sign-in. Continue with your social provider below, or use Forgot Password to set a password.",
+          },
+          { status: 401 }
+        );
+      }
       return NextResponse.json(
         { error: "Invalid email or password" },
         { status: 401 }
@@ -50,6 +62,10 @@ export async function POST(request: Request) {
       email: userRecord.email,
       name: userRecord.name,
       emailVerified: Boolean(userRecord.emailVerifiedAt),
+      hasPassword: Boolean(userRecord.passwordHash),
+      linkedProviders: userRecord.oauthAccounts
+        .map((a) => a.provider)
+        .filter((p): p is "google" | "facebook" => p === "google" || p === "facebook"),
     };
 
     const response = NextResponse.json({ user }, { status: 200 });

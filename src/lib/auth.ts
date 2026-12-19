@@ -71,7 +71,11 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
       id: true,
       email: true,
       name: true,
+      passwordHash: true,
       emailVerifiedAt: true,
+      oauthAccounts: {
+        select: { provider: true },
+      },
     },
   });
 
@@ -82,5 +86,9 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
     email: user.email,
     name: user.name,
     emailVerified: Boolean(user.emailVerifiedAt),
+    hasPassword: Boolean(user.passwordHash),
+    linkedProviders: user.oauthAccounts
+      .map((a) => a.provider)
+      .filter((p): p is "google" | "facebook" => p === "google" || p === "facebook"),
   };
 }

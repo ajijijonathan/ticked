@@ -44,27 +44,29 @@ export async function PATCH(request: Request) {
     }
 
     if (parsed.data.newPassword !== undefined) {
-      if (!parsed.data.currentPassword) {
-        return NextResponse.json(
-          { error: "Current password is required to set a new password" },
-          { status: 400 }
-        );
-      }
-
       const record = await prisma.user.findUnique({
         where: { id: user.id },
         select: { passwordHash: true },
       });
 
-      const valid = await verifyPassword(
-        parsed.data.currentPassword,
-        record?.passwordHash
-      );
-      if (!valid) {
-        return NextResponse.json(
-          { error: "Current password is incorrect" },
-          { status: 401 }
+      if (record?.passwordHash) {
+        if (!parsed.data.currentPassword) {
+          return NextResponse.json(
+            { error: "Current password is required to set a new password" },
+            { status: 400 }
+          );
+        }
+
+        const valid = await verifyPassword(
+          parsed.data.currentPassword,
+          record.passwordHash
         );
+        if (!valid) {
+          return NextResponse.json(
+            { error: "Current password is incorrect" },
+            { status: 401 }
+          );
+        }
       }
 
       updateData.passwordHash = await hashPassword(parsed.data.newPassword);
@@ -73,7 +75,14 @@ export async function PATCH(request: Request) {
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: updateData,
-      select: { id: true, email: true, name: true, emailVerifiedAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        passwordHash: true,
+        emailVerifiedAt: true,
+        oauthAccounts: { select: { provider: true } },
+      },
     });
 
     return NextResponse.json(
@@ -83,6 +92,13 @@ export async function PATCH(request: Request) {
           email: updated.email,
           name: updated.name,
           emailVerified: Boolean(updated.emailVerifiedAt),
+          hasPassword: Boolean(updated.passwordHash),
+          linkedProviders: updated.oauthAccounts
+            .map((a) => a.provider)
+            .filter(
+              (p): p is "google" | "facebook" =>
+                p === "google" || p === "facebook"
+            ),
         },
       },
       { status: 200 }
@@ -117,24 +133,44 @@ export async function DELETE(request: Request) {
     const parsed = deleteAccountSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Password is required" },
+        {
+          error:
+            parsed.error.issues[0]?.message ??
+            "Confirmation is required to delete your account",
+        },
         { status: 400 }
       );
     }
 
     const record = await prisma.user.findUnique({
       where: { id: user.id },
-      select: { passwordHash: true },
+      select: { passwordHash: true, email: true },
     });
 
-    const valid = await verifyPassword(
-      parsed.data.password,
-      record?.passwordHash
-    );
-    if (!valid) {
+    if (record?.passwordHash) {
+      if (!parsed.data.password) {
+        return NextResponse.json(
+          { error: "Password is required to delete your account." },
+          { status: 400 }
+        );
+      }
+      const valid = await verifyPassword(
+        parsed.data.password,
+        record.passwordHash
+      );
+      if (!valid) {
+        return NextResponse.json(
+          { error: "Incorrect password. Account was not deleted." },
+          { status: 401 }
+        );
+      }
+    } else if (
+      !parsed.data.confirmEmail ||
+      parsed.data.confirmEmail !== record?.email.toLowerCase()
+    ) {
       return NextResponse.json(
-        { error: "Incorrect password. Account was not deleted." },
-        { status: 401 }
+        { error: "Email did not match your account. Account was not deleted." },
+        { status: 400 }
       );
     }
 

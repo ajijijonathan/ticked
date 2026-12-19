@@ -1,8 +1,12 @@
+export type OAuthProviderName = "google" | "facebook";
+
 export interface UserSummary {
   id: string;
   email: string;
   name: string | null;
   emailVerified: boolean;
+  hasPassword: boolean;
+  linkedProviders: OAuthProviderName[];
 }
 
 export type Priority = "low" | "medium" | "high";

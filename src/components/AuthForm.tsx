@@ -25,6 +25,78 @@ import { useToast } from "./ToastProvider";
 
 interface AuthFormProps {
   mode: "login" | "signup";
+  oauthError?: string;
+  oauthProvider?: string;
+  enabledProviders?: {
+    google: boolean;
+    facebook: boolean;
+  };
+}
+
+function getOAuthErrorMessage(
+  code: string | undefined,
+  provider: string | undefined
+): string | null {
+  if (!code) return null;
+  const label =
+    provider === "google"
+      ? "Google"
+      : provider === "facebook"
+        ? "Facebook"
+        : "Social";
+
+  switch (code) {
+    case "not_configured":
+      return provider === "google"
+        ? "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your environment variables."
+        : provider === "facebook"
+          ? "Facebook sign-in is not configured yet. Add FACEBOOK_CLIENT_ID and FACEBOOK_CLIENT_SECRET to your environment variables."
+          : "This social sign-in provider is not configured yet.";
+    case "cancelled":
+      return `${label} sign-in was cancelled.`;
+    case "no_email":
+      return `${label} did not share an email address for your account. Please allow email access or sign in with email and password.`;
+    case "unverified_email":
+      return `Please verify your ${label} email address before signing in.`;
+    case "invalid_state":
+      return "Your sign-in session expired. Please try again.";
+    default:
+      return `Could not complete ${label} sign-in right now. Please try again.`;
+  }
+}
+
+function GoogleIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3.01h3.87c2.26-2.08 3.56-5.15 3.56-8.66Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3.01c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.28A7.22 7.22 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28a12 12 0 0 0 0 10.76l4-3.1Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.94 1.19 15.23 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1C6.23 6.88 8.88 4.77 12 4.77Z"
+      />
+    </svg>
+  );
+}
+
+function FacebookIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path
+        fill="#1877F2"
+        d="M24 12.07C24 5.41 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.04V9.41c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.69.24 2.69.24v2.97h-1.51c-1.5 0-1.96.93-1.96 1.89v2.26h3.33l-.53 3.49h-2.8V24C19.61 23.1 24 18.1 24 12.07Z"
+      />
+    </svg>
+  );
 }
 
 interface TextSegment {
@@ -185,7 +257,12 @@ function TypewriterHeadline({ segments }: { segments: TextSegment[] }) {
   );
 }
 
-export function AuthForm({ mode }: AuthFormProps) {
+export function AuthForm({
+  mode,
+  oauthError,
+  oauthProvider,
+  enabledProviders,
+}: AuthFormProps) {
   const router = useRouter();
   const { showError, showSuccess } = useToast();
 
@@ -193,13 +270,25 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(() =>
+    getOAuthErrorMessage(oauthError, oauthProvider)
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState<"google" | "facebook" | null>(
+    null
+  );
   const [thirdTaskTicked, setThirdTaskTicked] = useState(false);
   const [todayStamp, setTodayStamp] = useState("");
 
   const isSignup = mode === "signup";
   const headlineSegments = isSignup ? SIGNUP_SEGMENTS : LOGIN_SEGMENTS;
+
+  useEffect(() => {
+    const oauthMsg = getOAuthErrorMessage(oauthError, oauthProvider);
+    if (oauthMsg) {
+      setErrorMessage(oauthMsg);
+    }
+  }, [oauthError, oauthProvider]);
 
   useEffect(() => {
     try {
@@ -512,7 +601,74 @@ export function AuthForm({ mode }: AuthFormProps) {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+              {/* Social OAuth Buttons (Google & Facebook) */}
+              <div
+                className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2 animate-rise-in"
+                style={{ animationDelay: "145ms" }}
+              >
+                <a
+                  href={`/api/auth/oauth/google?from=${mode}`}
+                  onClick={() => setOauthLoading("google")}
+                  title={
+                    enabledProviders && !enabledProviders.google
+                      ? "Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET to enable Google sign-in"
+                      : undefined
+                  }
+                  className={`inline-flex items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
+                    oauthLoading && oauthLoading !== "google"
+                      ? "pointer-events-none opacity-60"
+                      : ""
+                  }`}
+                >
+                  {oauthLoading === "google" ? (
+                    <Loader2
+                      className="h-4 w-4 animate-spin text-ember-500"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <GoogleIcon className="h-[18px] w-[18px] shrink-0" />
+                  )}
+                  <span>Google</span>
+                </a>
+
+                <a
+                  href={`/api/auth/oauth/facebook?from=${mode}`}
+                  onClick={() => setOauthLoading("facebook")}
+                  title={
+                    enabledProviders && !enabledProviders.facebook
+                      ? "Configure FACEBOOK_CLIENT_ID & FACEBOOK_CLIENT_SECRET to enable Facebook sign-in"
+                      : undefined
+                  }
+                  className={`inline-flex items-center justify-center gap-2.5 rounded-2xl border border-stone-900/15 bg-paper/85 px-4 py-3 text-sm font-semibold text-ink shadow-atelier-xs transition-all hover:border-ember-500/45 hover:bg-paper-elevated active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:border-ember-400/50 dark:hover:bg-white/[0.09] ${
+                    oauthLoading && oauthLoading !== "facebook"
+                      ? "pointer-events-none opacity-60"
+                      : ""
+                  }`}
+                >
+                  {oauthLoading === "facebook" ? (
+                    <Loader2
+                      className="h-4 w-4 animate-spin text-ember-500"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <FacebookIcon className="h-[18px] w-[18px] shrink-0" />
+                  )}
+                  <span>Facebook</span>
+                </a>
+              </div>
+
+              <div
+                className="relative my-5 flex items-center animate-fade-in"
+                aria-hidden="true"
+              >
+                <div className="flex-grow border-t border-stone-900/10 dark:border-white/10" />
+                <span className="mx-3 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]">
+                  or with email
+                </span>
+                <div className="flex-grow border-t border-stone-900/10 dark:border-white/10" />
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-5" noValidate>
                 {isSignup && (
                   <div
                     className="animate-rise-in"
