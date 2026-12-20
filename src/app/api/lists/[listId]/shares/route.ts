@@ -70,6 +70,17 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
+    if (!user.emailVerified) {
+      return NextResponse.json(
+        {
+          error:
+            "Please verify your email address before sharing collections with others.",
+          code: "EMAIL_VERIFICATION_REQUIRED",
+        },
+        { status: 403 }
+      );
+    }
+
     const inviteLimit = checkRateLimit(`share:user:${user.id}`, {
       limit: 20,
       windowMs: FIFTEEN_MIN_MS,

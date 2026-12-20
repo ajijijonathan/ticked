@@ -1,21 +1,50 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, LogOut, Mail, Shield, Trash2, UserPlus, Users, X } from "lucide-react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Loader2,
+  LogOut,
+  Mail,
+  Shield,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 import type { ListShareDTO, ListWithItemsDTO, ShareRole } from "@/lib/types";
 import { useToast } from "./ToastProvider";
 
 interface ShareListModalProps {
   list: ListWithItemsDTO | null;
   currentUserId: string;
+  emailVerified: boolean;
+  verificationFallbackUrl?: string | null;
+  isResendingVerification?: boolean;
+  onResendVerification?: () => Promise<void>;
   onClose: () => void;
   onSharesUpdated: (listId: string, shares: ListShareDTO[]) => void;
   onLeftSharedList: (listId: string) => void;
 }
 
+function toLocalHref(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
 export function ShareListModal({
   list,
   currentUserId,
+  emailVerified,
+  verificationFallbackUrl,
+  isResendingVerification = false,
+  onResendVerification,
   onClose,
   onSharesUpdated,
   onLeftSharedList,
@@ -174,45 +203,97 @@ export function ShareListModal({
 
         {list.isOwner ? (
           <>
-            <form onSubmit={handleInvite} className="mt-5 space-y-3">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Mail
-                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+            {!emailVerified ? (
+              <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 dark:border-amber-400/25 dark:bg-amber-400/10">
+                <div className="flex items-start gap-3">
+                  <ShieldAlert
+                    className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300"
                     aria-hidden="true"
                   />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="collaborator@domain.com"
-                    className="block w-full rounded-xl border border-stone-900/15 bg-paper/70 py-2 pl-9 pr-3 text-xs text-ink placeholder-ink-muted focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/15 dark:bg-white/[0.04] dark:text-[#FAF7F2]"
-                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-ink dark:text-[#FAF7F2]">
+                      Verify your email to share collections
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-soft dark:text-[#C4BDB3]">
+                      You can organize all your personal lists right away. Confirm
+                      your email address before inviting collaborators.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {verificationFallbackUrl && (
+                        <Link
+                          href={toLocalHref(verificationFallbackUrl)}
+                          onClick={onClose}
+                          className="inline-flex items-center gap-1 rounded-xl bg-ember-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ember-600"
+                        >
+                          Verify now
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                      )}
+                      {onResendVerification && (
+                        <button
+                          type="button"
+                          disabled={isResendingVerification}
+                          onClick={() => void onResendVerification()}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/15 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ember-500/50 hover:text-ember-600 disabled:opacity-55 dark:border-white/15 dark:bg-white/[0.06] dark:text-[#FAF7F2] dark:hover:text-ember-300"
+                        >
+                          {isResendingVerification ? (
+                            <>
+                              <Loader2
+                                className="h-3.5 w-3.5 animate-spin"
+                                aria-hidden="true"
+                              />
+                              Sending...
+                            </>
+                          ) : (
+                            "Resend verification link"
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <select
-                  aria-label="Collaborator role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as ShareRole)}
-                  className="rounded-xl border border-stone-900/15 bg-paper/70 px-2.5 py-2 text-xs font-medium text-ink focus:border-ember-500/70 focus:outline-none dark:border-white/15 dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
-                >
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
-                </select>
               </div>
-              <button
-                type="submit"
-                disabled={isInviting || !email.trim()}
-                className="btn-ink w-full gap-1.5 py-2 text-xs"
-              >
-                {isInviting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                {isInviting ? "Inviting..." : "Invite collaborator"}
-              </button>
-            </form>
+            ) : (
+              <form onSubmit={handleInvite} className="mt-5 space-y-3">
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Mail
+                      className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="collaborator@domain.com"
+                      className="block w-full rounded-xl border border-stone-900/15 bg-paper/70 py-2 pl-9 pr-3 text-xs text-ink placeholder-ink-muted focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/15 dark:bg-white/[0.04] dark:text-[#FAF7F2]"
+                    />
+                  </div>
+                  <select
+                    aria-label="Collaborator role"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as ShareRole)}
+                    className="rounded-xl border border-stone-900/15 bg-paper/70 px-2.5 py-2 text-xs font-medium text-ink focus:border-ember-500/70 focus:outline-none dark:border-white/15 dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
+                  >
+                    <option value="editor">Editor</option>
+                    <option value="viewer">Viewer</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isInviting || !email.trim()}
+                  className="btn-ink w-full gap-1.5 py-2 text-xs"
+                >
+                  {isInviting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {isInviting ? "Inviting..." : "Invite collaborator"}
+                </button>
+              </form>
+            )}
 
             <div className="mt-5 border-t border-stone-900/[0.08] pt-4 dark:border-white/[0.08]">
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">

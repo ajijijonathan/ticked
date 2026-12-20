@@ -2020,6 +2020,10 @@ export function WorkspaceApp({
       <ShareListModal
         list={shareModalList}
         currentUserId={currentUser.id}
+        emailVerified={currentUser.emailVerified}
+        verificationFallbackUrl={verificationFallbackUrl}
+        isResendingVerification={isResendingVerification}
+        onResendVerification={handleResendVerification}
         onClose={() => setShareModalListId(null)}
         onSharesUpdated={handleSharesUpdated}
         onLeftSharedList={handleLeftSharedList}
