@@ -23,6 +23,11 @@ import {
   toDateInputValue,
 } from "@/lib/dates";
 import type { ItemDTO, Priority, Recurrence, SubtaskDTO } from "@/lib/types";
+import {
+  DatePickerPopover,
+  PriorityPickerPopover,
+  RecurrencePickerPopover,
+} from "./CapturePickers";
 
 interface ItemRowProps {
   item: ItemDTO;
@@ -53,6 +58,7 @@ interface ItemRowProps {
   onToggleSubtask: (itemId: string, subtask: SubtaskDTO) => Promise<void>;
   onDeleteSubtask: (itemId: string, subtaskId: string) => Promise<void>;
   onStartFocus?: (item: ItemDTO) => void;
+  onInspectItem?: (item: ItemDTO) => void;
 }
 
 const PRIORITY_STYLES: Record<Priority, { label: string; pill: string }> = {
@@ -90,6 +96,7 @@ export function ItemRow({
   onToggleSubtask,
   onDeleteSubtask,
   onStartFocus,
+  onInspectItem,
 }: ItemRowProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(item.title);
@@ -209,7 +216,7 @@ export function ItemRow({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-3">
             <div>
               <label
                 htmlFor={`edit-item-notes-${item.id}`}
@@ -234,73 +241,19 @@ export function ItemRow({
               />
             </div>
 
-            <div>
-              <label
-                htmlFor={`edit-item-due-${item.id}`}
-                className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]"
-              >
-                Due date
-              </label>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <input
-                  id={`edit-item-due-${item.id}`}
-                  type="date"
-                  value={editDueDate}
-                  onChange={(e) => setEditDueDate(e.target.value)}
-                  className="block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-1.5 text-sm text-ink focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#FAF7F2]"
-                />
-                {editDueDate && (
-                  <button
-                    type="button"
-                    onClick={() => setEditDueDate("")}
-                    aria-label="Clear due date"
-                    className="rounded-xl border border-stone-900/10 p-1.5 text-ink-soft hover:bg-stone-900/5 dark:border-white/10 dark:text-[#9C958B] dark:hover:bg-white/10"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor={`edit-item-priority-${item.id}`}
-                className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]"
-              >
-                Priority
-              </label>
-              <select
-                id={`edit-item-priority-${item.id}`}
+            <div className="flex flex-wrap items-center gap-2">
+              <DatePickerPopover
+                value={editDueDate}
+                onChange={setEditDueDate}
+              />
+              <PriorityPickerPopover
                 value={editPriority}
-                onChange={(e) => setEditPriority(e.target.value as Priority)}
-                className="mt-1.5 block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-1.5 text-sm text-ink focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
-              >
-                <option value="low">Low priority</option>
-                <option value="medium">Medium priority</option>
-                <option value="high">High priority</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor={`edit-item-recurrence-${item.id}`}
-                className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]"
-              >
-                Repeats
-              </label>
-              <select
-                id={`edit-item-recurrence-${item.id}`}
+                onChange={setEditPriority}
+              />
+              <RecurrencePickerPopover
                 value={editRecurrence}
-                onChange={(e) =>
-                  setEditRecurrence(e.target.value as Recurrence)
-                }
-                className="mt-1.5 block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-1.5 text-sm text-ink focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-obsidian-elevated dark:text-[#FAF7F2]"
-              >
-                <option value="none">Does not repeat</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
+                onChange={setEditRecurrence}
+              />
             </div>
           </div>
 
@@ -433,29 +386,35 @@ export function ItemRow({
           </button>
         </div>
 
-        {/* Content */}
+        {/* Content — Click title/notes to open calm Slide-Over Inspector */}
         <div className="min-w-0 flex-1">
-          <p
-            className={`text-[14.5px] font-medium leading-snug break-words transition-colors duration-200 ${
-              item.isDone
-                ? "text-ink-muted line-through decoration-stone-400/80 dark:text-[#6E6860] dark:decoration-[#6E6860]"
-                : "text-ink dark:text-[#F5F1E8]"
-            }`}
+          <button
+            type="button"
+            onClick={() => onInspectItem?.(item)}
+            className="block w-full text-left focus:outline-none"
           >
-            {item.title}
-          </p>
-
-          {item.notes && (
             <p
-              className={`mt-1 text-xs leading-relaxed break-words ${
+              className={`text-[14.5px] font-medium leading-snug break-words transition-colors duration-200 ${
                 item.isDone
-                  ? "text-ink-muted/70 line-through dark:text-[#5C5750]"
-                  : "text-ink-soft dark:text-[#9C958B]"
+                  ? "text-ink-muted line-through decoration-stone-400/80 dark:text-[#6E6860] dark:decoration-[#6E6860]"
+                  : "text-ink group-hover:text-ember-700 dark:text-[#F5F1E8] dark:group-hover:text-ember-300"
               }`}
             >
-              {item.notes}
+              {item.title}
             </p>
-          )}
+
+            {item.notes && (
+              <p
+                className={`mt-1 line-clamp-2 text-xs leading-relaxed break-words ${
+                  item.isDone
+                    ? "text-ink-muted/70 line-through dark:text-[#5C5750]"
+                    : "text-ink-soft dark:text-[#9C958B]"
+                }`}
+              >
+                {item.notes}
+              </p>
+            )}
+          </button>
 
           {/* Meta Pills: Priority, Due Date, Recurrence, Subtask Progress */}
           {(dueStatus !== "none" ||

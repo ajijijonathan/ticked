@@ -34,6 +34,7 @@ interface SmartViewCanvasProps {
   onSelectList: (listId: string) => void;
   onToggleDone: (item: ItemDTO) => Promise<void>;
   onStartFocus: (item: ItemDTO, listTitle: string) => void;
+  onInspectItem: (item: ItemDTO) => void;
   onOpenShutdown: () => void;
 }
 
@@ -54,6 +55,7 @@ export function SmartViewCanvas({
   onSelectList,
   onToggleDone,
   onStartFocus,
+  onInspectItem,
   onOpenShutdown,
 }: SmartViewCanvasProps) {
   const { overdueEntries, todayEntries, upcomingGroups, totalCount } =
@@ -159,15 +161,21 @@ export function SmartViewCanvas({
           />
 
           <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-medium leading-snug text-ink break-words dark:text-[#F5F1E8]">
-              {item.title}
-            </p>
-
-            {item.notes && (
-              <p className="mt-1 line-clamp-1 text-xs text-ink-soft dark:text-[#9C958B]">
-                {item.notes}
+            <button
+              type="button"
+              onClick={() => onInspectItem(item)}
+              className="block w-full text-left focus:outline-none"
+            >
+              <p className="text-[14.5px] font-medium leading-snug text-ink break-words transition-colors group-hover:text-ember-700 dark:text-[#F5F1E8] dark:group-hover:text-ember-300">
+                {item.title}
               </p>
-            )}
+
+              {item.notes && (
+                <p className="mt-1 line-clamp-1 text-xs text-ink-soft dark:text-[#9C958B]">
+                  {item.notes}
+                </p>
+              )}
+            </button>
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button

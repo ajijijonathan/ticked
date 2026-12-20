@@ -25,6 +25,7 @@ import {
   Settings,
   Sparkles,
   StickyNote,
+  Timer,
   Trash2,
   Users,
   X,
@@ -48,19 +49,27 @@ import {
   type UserSummary,
   type WorkspaceView,
 } from "@/lib/types";
+import { useFocusSession, type FocusTarget } from "@/lib/useFocusSession";
 import { AccountSettingsModal } from "./AccountSettingsModal";
 import { AmbientCanvas } from "./AmbientCanvas";
+import {
+  DatePickerPopover,
+  PriorityPickerPopover,
+  RecurrencePickerPopover,
+} from "./CapturePickers";
 import { CommandPalette, type QuickCapturePayload } from "./CommandPalette";
 import { ConfirmModal } from "./ConfirmModal";
 import { DashboardOverview } from "./DashboardOverview";
 import { EveningShutdownModal } from "./EveningShutdownModal";
-import { FocusRail, type FocusTarget } from "./FocusRail";
+import { FocusRail } from "./FocusRail";
+import { FocusSheetModal } from "./FocusSheetModal";
 import { ItemRow } from "./ItemRow";
 import { ListSidebar } from "./ListSidebar";
 import { PwaInstallButton } from "./PwaManager";
 import { RadialProgress } from "./RadialProgress";
 import { ShareListModal } from "./ShareListModal";
 import { SmartViewCanvas } from "./SmartViewCanvas";
+import { TaskDetailDrawer } from "./TaskDetailDrawer";
 import { ThemeToggle } from "./ThemeProvider";
 import { TickedBrand } from "./TickedLogo";
 import { useToast } from "./ToastProvider";
@@ -152,9 +161,47 @@ export function WorkspaceApp({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shutdownOpen, setShutdownOpen] = useState(false);
+  const [focusSheetOpen, setFocusSheetOpen] = useState(false);
+  const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
 
-  // Focus Timer target
+  // Shared Focus Timer + Soundscapes session (powers desktop rail & mobile/laptop sheet)
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+  const focusSession = useFocusSession(focusTarget);
+
+  const openTaskOptions = useMemo(() => {
+    const opts: FocusTarget[] = [];
+    for (const list of lists) {
+      for (const item of list.items) {
+        if (!item.isDone) {
+          opts.push({ item, listTitle: list.title });
+        }
+      }
+    }
+    return opts;
+  }, [lists]);
+
+  const inspectedContext = useMemo(() => {
+    if (!inspectedItemId) return null;
+    for (const list of lists) {
+      const found = list.items.find((i) => i.id === inspectedItemId);
+      if (found) {
+        return {
+          item: found,
+          listTitle: list.title,
+          listColor: list.color,
+          canEdit: list.accessRole !== "viewer",
+        };
+      }
+    }
+    return null;
+  }, [lists, inspectedItemId]);
+
+  const handleStartFocus = useCallback((item: ItemDTO, listTitle: string) => {
+    setFocusTarget({ item, listTitle });
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
+      setFocusSheetOpen(true);
+    }
+  }, []);
 
   // PWA Due-Date Reminders
   const [remindersEnabled, setRemindersEnabled] = useState(false);
@@ -1204,6 +1251,31 @@ export function WorkspaceApp({
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Mobile & Compact Laptop Focus Studio Pill (< xl screens) */}
+            <button
+              type="button"
+              onClick={() => setFocusSheetOpen(true)}
+              aria-label="Open Focus Timer and Ambient Soundscapes"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold shadow-atelier-xs transition-all xl:hidden ${
+                focusSession.isRunning || focusSession.soundscape !== "off"
+                  ? "border-ember-500/40 bg-ember-500/[0.12] text-ember-700 dark:border-ember-400/40 dark:bg-ember-400/15 dark:text-ember-300"
+                  : "border-stone-900/10 bg-paper-elevated text-ink-soft hover:border-ember-500/40 hover:text-ink dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="font-mono text-[11px] tabular-nums">
+                {focusSession.isRunning
+                  ? focusSession.formattedTime
+                  : "Focus"}
+              </span>
+              {focusSession.soundscape !== "off" && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 animate-pulse rounded-full bg-sage-500 dark:bg-sage-400"
+                />
+              )}
+            </button>
+
             {/* Command Palette Trigger */}
             <button
               type="button"
@@ -1415,9 +1487,8 @@ export function WorkspaceApp({
               focusedItemId={focusTarget?.item.id ?? null}
               onSelectList={openList}
               onToggleDone={handleToggleDone}
-              onStartFocus={(item, listTitle) =>
-                setFocusTarget({ item, listTitle })
-              }
+              onStartFocus={handleStartFocus}
+              onInspectItem={(item) => setInspectedItemId(item.id)}
               onOpenShutdown={() => setShutdownOpen(true)}
             />
           ) : activeView === "overview" || !activeList ? (
@@ -1615,7 +1686,7 @@ export function WorkspaceApp({
                 <form
                   onSubmit={handleAddItem}
                   aria-label={`Add item to ${activeList.title}`}
-                  className="atelier-surface mt-4 overflow-hidden rounded-[22px] p-3 transition-all duration-200 focus-within:border-ember-500/60 focus-within:ring-4 focus-within:ring-ember-500/10 dark:focus-within:border-ember-400/50 dark:focus-within:ring-ember-400/15 animate-rise-in"
+                  className="atelier-surface relative z-20 mt-4 overflow-visible rounded-[22px] p-3 transition-all duration-200 focus-within:border-ember-500/60 focus-within:ring-4 focus-within:ring-ember-500/10 dark:focus-within:border-ember-400/50 dark:focus-within:ring-ember-400/15 animate-rise-in"
                   style={{ animationDelay: "55ms" }}
                 >
                   <div className="flex items-center gap-2.5 px-1">
@@ -1714,73 +1785,18 @@ export function WorkspaceApp({
 
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-900/[0.06] pt-2.5 dark:border-white/[0.06]">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {/* Due Date */}
-                      <div className="relative flex items-center">
-                        <label htmlFor="add-item-due-date" className="sr-only">
-                          Due date (optional)
-                        </label>
-                        <Calendar
-                          className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="add-item-due-date"
-                          type="date"
-                          value={newItemDueDate}
-                          onChange={(e) => setNewItemDueDate(e.target.value)}
-                          title="Optional due date"
-                          className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3]"
-                        />
-                      </div>
-
-                      {/* Priority Selector */}
-                      <div className="relative flex items-center">
-                        <label htmlFor="add-item-priority" className="sr-only">
-                          Priority
-                        </label>
-                        <Flag
-                          className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
-                          aria-hidden="true"
-                        />
-                        <select
-                          id="add-item-priority"
-                          value={newItemPriority}
-                          onChange={(e) =>
-                            setNewItemPriority(e.target.value as Priority)
-                          }
-                          title="Task priority"
-                          className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:outline-none dark:border-white/10 dark:bg-obsidian-elevated dark:text-[#C4BDB3]"
-                        >
-                          <option value="low">Low</option>
-                          <option value="medium">Medium</option>
-                          <option value="high">High</option>
-                        </select>
-                      </div>
-
-                      {/* Recurrence Selector */}
-                      <div className="relative flex items-center">
-                        <label htmlFor="add-item-recurrence" className="sr-only">
-                          Recurrence
-                        </label>
-                        <Repeat
-                          className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
-                          aria-hidden="true"
-                        />
-                        <select
-                          id="add-item-recurrence"
-                          value={newItemRecurrence}
-                          onChange={(e) =>
-                            setNewItemRecurrence(e.target.value as Recurrence)
-                          }
-                          title="Repeat schedule"
-                          className="rounded-xl border border-stone-900/10 bg-paper/70 py-1.5 pl-8 pr-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-stone-900/20 focus:border-ember-500/60 focus:outline-none dark:border-white/10 dark:bg-obsidian-elevated dark:text-[#C4BDB3]"
-                        >
-                          <option value="none">No repeat</option>
-                          <option value="daily">Daily</option>
-                          <option value="weekly">Weekly</option>
-                          <option value="monthly">Monthly</option>
-                        </select>
-                      </div>
+                      <DatePickerPopover
+                        value={newItemDueDate}
+                        onChange={setNewItemDueDate}
+                      />
+                      <PriorityPickerPopover
+                        value={newItemPriority}
+                        onChange={setNewItemPriority}
+                      />
+                      <RecurrencePickerPopover
+                        value={newItemRecurrence}
+                        onChange={setNewItemRecurrence}
+                      />
 
                       {/* Notes Toggle */}
                       <button
@@ -1970,10 +1986,10 @@ export function WorkspaceApp({
                         onToggleSubtask={handleToggleSubtask}
                         onDeleteSubtask={handleDeleteSubtask}
                         onStartFocus={(focused) =>
-                          setFocusTarget({
-                            item: focused,
-                            listTitle: activeList.title,
-                          })
+                          handleStartFocus(focused, activeList.title)
+                        }
+                        onInspectItem={(inspected) =>
+                          setInspectedItemId(inspected.id)
                         }
                       />
                     ))}
@@ -1988,12 +2004,41 @@ export function WorkspaceApp({
         <FocusRail
           lists={lists}
           activeListId={activeView === "list" ? activeListId : null}
+          focus={focusSession}
           focusTarget={focusTarget}
+          openTaskOptions={openTaskOptions}
           onSelectList={openList}
           onSelectFocusTarget={setFocusTarget}
           onCompleteFocusedTask={handleToggleDone}
         />
       </div>
+
+      {/* Mobile & Compact Laptop Focus Studio Sheet (< XL) */}
+      <FocusSheetModal
+        open={focusSheetOpen}
+        focus={focusSession}
+        focusTarget={focusTarget}
+        openTaskOptions={openTaskOptions}
+        onSelectFocusTarget={setFocusTarget}
+        onCompleteFocusedTask={handleToggleDone}
+        onClose={() => setFocusSheetOpen(false)}
+      />
+
+      {/* Calm Task Detail Slide-Over Inspector */}
+      <TaskDetailDrawer
+        item={inspectedContext?.item ?? null}
+        listTitle={inspectedContext?.listTitle ?? ""}
+        listColor={inspectedContext?.listColor ?? "#d95d39"}
+        canEdit={inspectedContext?.canEdit ?? false}
+        onClose={() => setInspectedItemId(null)}
+        onToggleDone={handleToggleDone}
+        onUpdateItem={handleUpdateItem}
+        onDeleteItem={handleDeleteItem}
+        onAddSubtask={handleAddSubtask}
+        onToggleSubtask={handleToggleSubtask}
+        onDeleteSubtask={handleDeleteSubtask}
+        onStartFocus={handleStartFocus}
+      />
 
       {/* Delete List Confirmation Modal */}
       <ConfirmModal
@@ -2041,7 +2086,7 @@ export function WorkspaceApp({
         onQuickCreateList={triggerQuickCreateList}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShutdown={() => setShutdownOpen(true)}
-        onStartFocus={(item, listTitle) => setFocusTarget({ item, listTitle })}
+        onStartFocus={handleStartFocus}
       />
 
       {/* Evening Shutdown Daily Wrap-Up Ritual */}
