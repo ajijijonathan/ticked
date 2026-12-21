@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { isAdminEmail } from "./admin";
 import { prisma } from "./prisma";
 import {
   SESSION_COOKIE_NAME,
@@ -78,6 +79,7 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
       passwordHash: true,
       emailVerifiedAt: true,
       sessionVersion: true,
+      lastActiveAt: true,
       oauthAccounts: {
         select: { provider: true },
       },
@@ -85,6 +87,23 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
   });
 
   if (!user || user.sessionVersion !== session.sessionVersion) return null;
+
+  // Throttled activity heartbeat (at most once every 5 minutes per user)
+  const FIVE_MIN_MS = 5 * 60 * 1000;
+  const now = new Date();
+  if (
+    !user.lastActiveAt ||
+    now.getTime() - user.lastActiveAt.getTime() >= FIVE_MIN_MS
+  ) {
+    void prisma.user
+      .update({
+        where: { id: user.id },
+        data: { lastActiveAt: now },
+      })
+      .catch(() => {
+        // Non-fatal telemetry update
+      });
+  }
 
   return {
     id: user.id,
@@ -95,5 +114,6 @@ export async function getCurrentUser(): Promise<UserSummary | null> {
     linkedProviders: user.oauthAccounts
       .map((a) => a.provider)
       .filter((p): p is "google" | "facebook" => p === "google" || p === "facebook"),
+    isAdmin: isAdminEmail(user.email),
   };
 }

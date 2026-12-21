@@ -7,6 +7,7 @@ export interface UserSummary {
   emailVerified: boolean;
   hasPassword: boolean;
   linkedProviders: OAuthProviderName[];
+  isAdmin?: boolean;
 }
 
 export type Priority = "low" | "medium" | "high";

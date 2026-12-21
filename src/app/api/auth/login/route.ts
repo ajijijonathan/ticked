@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAdminEmail } from "@/lib/admin";
 import { attachSessionCookie, verifyPassword } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -82,6 +83,16 @@ export async function POST(request: Request) {
       );
     }
 
+    const now = new Date();
+    void prisma.user
+      .update({
+        where: { id: userRecord.id },
+        data: { lastLoginAt: now, lastActiveAt: now },
+      })
+      .catch(() => {
+        // Non-fatal login timestamp update
+      });
+
     const user = {
       id: userRecord.id,
       email: userRecord.email,
@@ -91,6 +102,7 @@ export async function POST(request: Request) {
       linkedProviders: userRecord.oauthAccounts
         .map((a) => a.provider)
         .filter((p): p is "google" | "facebook" => p === "google" || p === "facebook"),
+      isAdmin: isAdminEmail(userRecord.email),
     };
 
     const response = NextResponse.json({ user }, { status: 200 });

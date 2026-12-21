@@ -23,6 +23,7 @@ import {
   Repeat,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   StickyNote,
   Timer,
@@ -1289,6 +1290,19 @@ export function WorkspaceApp({
                 <Command className="h-2.5 w-2.5" aria-hidden="true" />K
               </kbd>
             </button>
+
+            {/* Admin Shortcut (only visible to allowlisted ADMIN_EMAILS) */}
+            {currentUser.isAdmin && (
+              <Link
+                href="/admin"
+                title="Open Founder Admin Dashboard"
+                aria-label="Open Admin Dashboard"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-ember-500/30 bg-ember-500/10 px-2.5 text-xs font-semibold text-ember-700 shadow-atelier-xs transition-all hover:border-ember-500/50 hover:bg-ember-500/15 dark:border-ember-400/30 dark:bg-ember-400/15 dark:text-ember-300 dark:hover:bg-ember-400/20"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden lg:inline">Admin</span>
+              </Link>
+            )}
 
             {/* Account Settings / Export / Reminders Button */}
             <button

@@ -21,8 +21,12 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/subtasks") ||
     pathname.startsWith("/api/account") ||
     pathname.startsWith("/api/export") ||
+    pathname.startsWith("/api/admin") ||
     pathname.startsWith("/api/auth/resend-verification");
-  const isProtectedPage = pathname === "/";
+  const isProtectedPage =
+    pathname === "/" ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/");
 
   // If redirected here because a signed cookie's user no longer exists in DB,
   // allow /login to render and clear the stale cookie instead of redirect-looping.
@@ -68,6 +72,8 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/",
+    "/admin",
+    "/admin/:path*",
     "/login",
     "/signup",
     "/api/lists/:path*",
@@ -75,6 +81,7 @@ export const config = {
     "/api/subtasks/:path*",
     "/api/account/:path*",
     "/api/export/:path*",
+    "/api/admin/:path*",
     "/api/auth/resend-verification",
   ],
 };

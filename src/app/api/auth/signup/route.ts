@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { isAdminEmail } from "@/lib/admin";
 import { attachSessionCookie, hashPassword } from "@/lib/auth";
 import { getRequestOrigin, sendVerificationEmail } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
@@ -59,12 +60,15 @@ export async function POST(request: Request) {
     }
 
     const passwordHash = await hashPassword(password);
+    const now = new Date();
 
     const created = await prisma.user.create({
       data: {
         email,
         name: name ?? null,
         passwordHash,
+        lastLoginAt: now,
+        lastActiveAt: now,
       },
       select: {
         id: true,
@@ -99,6 +103,7 @@ export async function POST(request: Request) {
       emailVerified: Boolean(created.emailVerifiedAt),
       hasPassword: true,
       linkedProviders: [] as Array<"google" | "facebook">,
+      isAdmin: isAdminEmail(created.email),
     };
 
     const response = NextResponse.json(

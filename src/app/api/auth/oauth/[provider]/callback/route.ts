@@ -115,7 +115,14 @@ export async function GET(
       sessionVersion: number;
     } | null = null;
 
+    const now = new Date();
+
     if (linked) {
+      await prisma.user.update({
+        where: { id: linked.user.id },
+        data: { lastLoginAt: now, lastActiveAt: now },
+      });
+
       authenticatedUser = {
         id: linked.user.id,
         email: linked.user.email,
@@ -152,19 +159,25 @@ export async function GET(
             },
           });
 
-          const updates: { emailVerifiedAt?: Date; name?: string } = {};
+          const updates: {
+            emailVerifiedAt?: Date;
+            name?: string;
+            lastLoginAt: Date;
+            lastActiveAt: Date;
+          } = {
+            lastLoginAt: now,
+            lastActiveAt: now,
+          };
           if (!existingUser.emailVerifiedAt && profile.emailVerified) {
-            updates.emailVerifiedAt = new Date();
+            updates.emailVerifiedAt = now;
           }
           if (!existingUser.name && profile.name) {
             updates.name = profile.name;
           }
-          if (Object.keys(updates).length > 0) {
-            await tx.user.update({
-              where: { id: existingUser.id },
-              data: updates,
-            });
-          }
+          await tx.user.update({
+            where: { id: existingUser.id },
+            data: updates,
+          });
         });
 
         authenticatedUser = {
@@ -178,7 +191,9 @@ export async function GET(
             email: profile.email,
             name: profile.name,
             passwordHash: null,
-            emailVerifiedAt: profile.emailVerified ? new Date() : null,
+            emailVerifiedAt: profile.emailVerified ? now : null,
+            lastLoginAt: now,
+            lastActiveAt: now,
             oauthAccounts: {
               create: {
                 provider: rawProvider,
