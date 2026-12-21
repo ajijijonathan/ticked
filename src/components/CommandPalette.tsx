@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Check,
+  Compass,
   FolderPlus,
   LayoutGrid,
   Moon,
@@ -46,6 +47,7 @@ interface CommandPaletteProps {
   onQuickCreateList: () => void;
   onOpenSettings: () => void;
   onOpenShutdown: () => void;
+  onOpenWalkthrough: () => void;
   onStartFocus: (item: ItemDTO, listTitle: string) => void;
 }
 
@@ -70,6 +72,7 @@ export function CommandPalette({
   onQuickCreateList,
   onOpenSettings,
   onOpenShutdown,
+  onOpenWalkthrough,
   onStartFocus,
 }: CommandPaletteProps) {
   const { theme, toggleTheme } = useTheme();
@@ -286,6 +289,17 @@ export function CommandPalette({
           onOpenSettings();
         },
       },
+      {
+        id: "act-walkthrough",
+        section: "Actions",
+        title: "Replay Welcome Walkthrough",
+        subtitle: "Take the optional 30-second tour of Ticked",
+        icon: <Compass className="h-4 w-4 text-ember-600 dark:text-ember-400" />,
+        onSelect: () => {
+          onClose();
+          onOpenWalkthrough();
+        },
+      },
     ];
 
     for (const act of actions) {
@@ -312,6 +326,7 @@ export function CommandPalette({
     onQuickCreateList,
     onOpenSettings,
     onOpenShutdown,
+    onOpenWalkthrough,
     onStartFocus,
   ]);
 

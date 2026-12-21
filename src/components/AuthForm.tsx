@@ -321,6 +321,9 @@ export function AuthForm({
             ? "Account created. Check your email to verify."
             : "Account created. Verify your email from the workspace banner."
         );
+        router.push("/?welcome=1");
+        router.refresh();
+        return;
       } else {
         showSuccess("Signed in.");
       }

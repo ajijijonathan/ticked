@@ -114,6 +114,7 @@ export async function GET(
       email: string;
       sessionVersion: number;
     } | null = null;
+    let isNewUser = false;
 
     const now = new Date();
 
@@ -209,10 +210,13 @@ export async function GET(
         });
 
         authenticatedUser = created;
+        isNewUser = true;
       }
     }
 
-    const response = NextResponse.redirect(`${origin}/`);
+    const response = NextResponse.redirect(
+      isNewUser ? `${origin}/?welcome=1` : `${origin}/`
+    );
     clearOAuthStateCookie(response);
     await attachSessionCookie(response, authenticatedUser);
     return response;

@@ -9,6 +9,7 @@ import {
   Bell,
   BellOff,
   CheckCircle2,
+  Compass,
   Download,
   FileJson,
   FileSpreadsheet,
@@ -32,6 +33,7 @@ interface AccountSettingsModalProps {
   onResendVerification?: () => Promise<void>;
   onToggleReminders: (enable: boolean) => Promise<void>;
   onSendTestReminder: () => Promise<void>;
+  onReplayWalkthrough?: () => void;
   onUserUpdated: (user: UserSummary) => void;
   onAccountDeleted: () => void;
   onClose: () => void;
@@ -55,6 +57,7 @@ export function AccountSettingsModal({
   onResendVerification,
   onToggleReminders,
   onSendTestReminder,
+  onReplayWalkthrough,
   onUserUpdated,
   onAccountDeleted,
   onClose,
@@ -417,6 +420,32 @@ export function AccountSettingsModal({
               </a>
             </div>
           </div>
+
+          {/* Optional Walkthrough Replay */}
+          {onReplayWalkthrough && (
+            <div className="flex items-center justify-between gap-4 border-t border-stone-900/[0.08] pt-5 dark:border-white/[0.08]">
+              <div>
+                <h3 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
+                  <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+                  Welcome Walkthrough
+                </h3>
+                <p className="mt-1 text-xs text-ink-soft dark:text-[#9C958B]">
+                  Revisit the 30-second tour of smart capture, focus soundscapes,
+                  and shortcuts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onReplayWalkthrough();
+                }}
+                className="shrink-0 rounded-xl border border-stone-900/15 bg-paper px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ember-500/40 hover:text-ember-600 dark:border-white/15 dark:bg-white/[0.05] dark:text-[#FAF7F2] dark:hover:text-ember-300"
+              >
+                Replay tour
+              </button>
+            </div>
+          )}
 
           {/* Change or Set Password */}
           <form

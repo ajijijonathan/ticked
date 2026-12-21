@@ -66,6 +66,7 @@ import { FocusRail } from "./FocusRail";
 import { FocusSheetModal } from "./FocusSheetModal";
 import { ItemRow } from "./ItemRow";
 import { ListSidebar } from "./ListSidebar";
+import { OnboardingWalkthroughModal } from "./OnboardingWalkthroughModal";
 import { PwaInstallButton } from "./PwaManager";
 import { RadialProgress } from "./RadialProgress";
 import { ShareListModal } from "./ShareListModal";
@@ -83,6 +84,7 @@ interface WorkspaceAppProps {
 const REMINDERS_ENABLED_KEY = "ticked-reminders-enabled";
 const REMINDERS_LAST_SENT_KEY = "ticked-reminders-last-sent";
 const PENDING_VERIFY_URL_KEY = "ticked-pending-verify-url";
+const WALKTHROUGH_SEEN_PREFIX = "ticked-walkthrough-seen:";
 
 function toLocalHref(url: string): string {
   try {
@@ -163,6 +165,7 @@ export function WorkspaceApp({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shutdownOpen, setShutdownOpen] = useState(false);
   const [focusSheetOpen, setFocusSheetOpen] = useState(false);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
 
   // Shared Focus Timer + Soundscapes session (powers desktop rail & mobile/laptop sheet)
@@ -245,10 +248,40 @@ export function WorkspaceApp({
           setVerificationFallbackUrl(pendingUrl);
         }
       }
+
+      // Optional first-time signup walkthrough (?welcome=1 or brand-new empty account)
+      const walkthroughKey = `${WALKTHROUGH_SEEN_PREFIX}${initialUser.id}`;
+      const params = new URLSearchParams(window.location.search);
+      const isFreshWelcome = params.get("welcome") === "1";
+      if (isFreshWelcome) {
+        params.delete("welcome");
+        const cleanSearch = params.toString();
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ""}`
+        );
+      }
+      const alreadySeen = window.localStorage.getItem(walkthroughKey) === "1";
+      if (!alreadySeen && (isFreshWelcome || initialLists.length === 0)) {
+        setWalkthroughOpen(true);
+      }
     } catch {
       setDateStamp("");
     }
-  }, [initialUser.emailVerified]);
+  }, [initialUser.emailVerified, initialUser.id, initialLists.length]);
+
+  const dismissWalkthrough = useCallback(() => {
+    setWalkthroughOpen(false);
+    try {
+      window.localStorage.setItem(
+        `${WALKTHROUGH_SEEN_PREFIX}${currentUser.id}`,
+        "1"
+      );
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [currentUser.id]);
 
   const announce = useCallback((text: string) => {
     setAnnouncement("");
@@ -2117,7 +2150,20 @@ export function WorkspaceApp({
         onQuickCreateList={triggerQuickCreateList}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShutdown={() => setShutdownOpen(true)}
+        onOpenWalkthrough={() => setWalkthroughOpen(true)}
         onStartFocus={handleStartFocus}
+      />
+
+      {/* Optional First-Time Welcome Walkthrough */}
+      <OnboardingWalkthroughModal
+        open={walkthroughOpen}
+        firstName={firstName}
+        hasLists={lists.length > 0}
+        onSkipOrFinish={dismissWalkthrough}
+        onCreateStarterList={async () => {
+          await handleCreateList("Personal", "#d95d39");
+          dismissWalkthrough();
+        }}
       />
 
       {/* Evening Shutdown Daily Wrap-Up Ritual */}
@@ -2139,6 +2185,7 @@ export function WorkspaceApp({
         onResendVerification={handleResendVerification}
         onToggleReminders={handleToggleReminders}
         onSendTestReminder={() => showDueNotification(true)}
+        onReplayWalkthrough={() => setWalkthroughOpen(true)}
         onUserUpdated={(updated) => setCurrentUser(updated)}
         onAccountDeleted={() => {
           setSettingsOpen(false);
