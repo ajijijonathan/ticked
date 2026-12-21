@@ -88,7 +88,7 @@ export const createItemSchema = z.object({
   notes: z
     .string()
     .trim()
-    .max(1000, "Notes must be 1000 characters or fewer")
+    .max(4000, "Notes must be 4000 characters or fewer")
     .optional()
     .nullable()
     .transform((v) => (v && v.length > 0 ? v : null)),
@@ -133,7 +133,7 @@ export const updateItemSchema = z
     notes: z
       .string()
       .trim()
-      .max(1000, "Notes must be 1000 characters or fewer")
+      .max(4000, "Notes must be 4000 characters or fewer")
       .nullable()
       .optional()
       .transform((v) =>

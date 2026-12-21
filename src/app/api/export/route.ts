@@ -49,7 +49,8 @@ export async function GET(request: Request) {
             const suffix = meta.length > 0 ? ` _(${meta.join(" · ")})_` : "";
             lines.push(`- ${box} **${item.title}**${suffix}`);
             if (item.notes) {
-              lines.push(`  - Note: ${item.notes}`);
+              const formattedNote = item.notes.replace(/\r?\n/g, "\n    ");
+              lines.push(`  - Note: ${formattedNote}`);
             }
             for (const sub of item.subtasks) {
               lines.push(`  - ${sub.isDone ? "[x]" : "[ ]"} ${sub.title}`);

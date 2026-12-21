@@ -218,27 +218,38 @@ export function ItemRow({
 
           <div className="space-y-3">
             <div>
-              <label
-                htmlFor={`edit-item-notes-${item.id}`}
-                className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]"
-              >
-                Notes
-              </label>
-              <input
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor={`edit-item-notes-${item.id}`}
+                  className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]"
+                >
+                  Notes
+                </label>
+                <span className="font-mono text-[10px] tabular-nums text-ink-muted/80 dark:text-[#756F67]">
+                  {editNotes.length}/4000
+                </span>
+              </div>
+              <textarea
                 id={`edit-item-notes-${item.id}`}
-                type="text"
+                rows={5}
                 value={editNotes}
                 onChange={(e) => setEditNotes(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.preventDefault();
                     cancelEditing();
+                  } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Optional details..."
-                maxLength={1000}
-                className="mt-1.5 block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-1.5 text-sm text-ink focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#FAF7F2]"
+                placeholder="Add context, links, bullet points, or multi-line notes..."
+                maxLength={4000}
+                className="mt-1.5 block min-h-[120px] w-full resize-y rounded-xl border border-stone-900/10 bg-paper/75 px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder-ink-muted transition-colors focus:border-ember-500/70 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#FAF7F2] dark:placeholder-[#756F67]"
               />
+              <p className="mt-1 font-mono text-[10px] text-ink-muted/80 dark:text-[#756F67]">
+                Press Enter for a new line · Ctrl+Enter to save
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -405,7 +416,7 @@ export function ItemRow({
 
             {item.notes && (
               <p
-                className={`mt-1 line-clamp-2 text-xs leading-relaxed break-words ${
+                className={`mt-1.5 line-clamp-4 whitespace-pre-line text-xs leading-relaxed break-words ${
                   item.isDone
                     ? "text-ink-muted/70 line-through dark:text-[#5C5750]"
                     : "text-ink-soft dark:text-[#9C958B]"

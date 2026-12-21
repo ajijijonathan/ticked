@@ -1767,19 +1767,36 @@ export function WorkspaceApp({
                   )}
 
                   {showNotesField && (
-                    <div className="mt-2 px-1">
-                      <label htmlFor="add-item-notes" className="sr-only">
-                        Task notes (optional)
-                      </label>
-                      <input
+                    <div className="mt-2.5 px-1 animate-fade-in">
+                      <div className="mb-1 flex items-center justify-between">
+                        <label
+                          htmlFor="add-item-notes"
+                          className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted dark:text-[#8E877E]"
+                        >
+                          Notes
+                        </label>
+                        <span className="font-mono text-[10px] tabular-nums text-ink-muted/80 dark:text-[#756F67]">
+                          {newItemNotes.length}/4000
+                        </span>
+                      </div>
+                      <textarea
                         id="add-item-notes"
-                        type="text"
+                        rows={4}
                         value={newItemNotes}
                         onChange={(e) => setNewItemNotes(e.target.value)}
-                        placeholder="Add optional context or notes..."
-                        maxLength={1000}
-                        className="block w-full rounded-xl border border-stone-900/10 bg-paper/70 px-3 py-2 text-xs text-ink placeholder-ink-muted focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.form?.requestSubmit();
+                          }
+                        }}
+                        placeholder="Add context, links, bullet points, or multi-line notes..."
+                        maxLength={4000}
+                        className="block min-h-[104px] w-full resize-y rounded-xl border border-stone-900/10 bg-paper/75 px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder-ink-muted transition-colors focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
                       />
+                      <p className="mt-1 font-mono text-[10px] text-ink-muted/80 dark:text-[#756F67]">
+                        Press Enter for a new line · Ctrl+Enter to add task
+                      </p>
                     </div>
                   )}
 

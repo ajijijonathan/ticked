@@ -171,7 +171,7 @@ export function SmartViewCanvas({
               </p>
 
               {item.notes && (
-                <p className="mt-1 line-clamp-1 text-xs text-ink-soft dark:text-[#9C958B]">
+                <p className="mt-1 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-ink-soft dark:text-[#9C958B]">
                   {item.notes}
                 </p>
               )}

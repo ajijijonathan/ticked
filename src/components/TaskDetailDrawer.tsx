@@ -288,23 +288,41 @@ export function TaskDetailDrawer({
                 Notes
               </label>
               <span className="font-mono text-[10px] tabular-nums text-ink-muted/75 dark:text-[#756F67]">
-                {notes.length}/1000
+                {notes.length}/4000
               </span>
             </div>
             <textarea
               id="inspector-task-notes"
-              rows={5}
+              rows={8}
               disabled={!canEdit}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              maxLength={1000}
+              onKeyDown={(e) => {
+                if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.key === "Enter" &&
+                  canEdit &&
+                  isTextDirty &&
+                  !isSaving &&
+                  title.trim()
+                ) {
+                  e.preventDefault();
+                  void persistUpdate();
+                }
+              }}
+              maxLength={4000}
               placeholder={
                 canEdit
                   ? "Add context, links, meeting notes, or thoughts..."
                   : "No notes added."
               }
-              className="block w-full resize-none rounded-2xl border border-stone-900/10 bg-paper/75 px-3.5 py-3 text-sm leading-relaxed text-ink placeholder-ink-muted transition-colors focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none disabled:opacity-70 dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
+              className="block min-h-[180px] w-full resize-y rounded-2xl border border-stone-900/10 bg-paper/75 px-3.5 py-3 text-sm leading-relaxed text-ink placeholder-ink-muted transition-colors focus:border-ember-500/60 focus:bg-paper-elevated focus:outline-none disabled:opacity-70 dark:border-white/10 dark:bg-white/[0.04] dark:text-[#E5DFD5] dark:placeholder-[#756F67]"
             />
+            {canEdit && (
+              <p className="font-mono text-[10px] text-ink-muted/80 dark:text-[#756F67]">
+                Press Enter for a new line · Ctrl+Enter to save
+              </p>
+            )}
 
             {canEdit && isTextDirty && (
               <div className="flex items-center justify-end gap-2 pt-1 animate-fade-in">
