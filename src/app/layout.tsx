@@ -12,9 +12,24 @@ const appUrl =
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
   applicationName: "Ticked",
-  title: "Ticked — Calm, Private Task & List Manager",
+  title: "Ticked — Calm, Private Task & Focus Studio",
   description:
-    "Secure, isolated personal lists and task management with due dates, live counters, offline-ready PWA support, and accessible dark mode.",
+    "A calmer way to finish what matters. Natural-language capture, multi-line notes, My Day & Upcoming queues, Pomodoro Focus soundscapes, and Evening Shutdown — try live with zero sign-up.",
+  openGraph: {
+    type: "website",
+    siteName: "Ticked",
+    title: "Ticked — Calm, Private Task & Focus Studio",
+    description:
+      "Natural-language task capture, multi-line notes, built-in Pomodoro soundscapes, and Evening Shutdown. Try the interactive demo with no account required.",
+    images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "Ticked" }],
+  },
+  twitter: {
+    card: "summary",
+    title: "Ticked — Calm, Private Task & Focus Studio",
+    description:
+      "A calmer way to finish what matters. Try the interactive live demo with no sign-up required.",
+    images: ["/icons/icon-512.png"],
+  },
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

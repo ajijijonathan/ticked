@@ -6,9 +6,10 @@ import {
   ArrowRight,
   CalendarDays,
   CheckCircle2,
-  CloudRain,
-  Flame,
-  PanelRight,
+  Command,
+  Download,
+  Keyboard,
+  Lock,
   Play,
   ShieldCheck,
   Sparkles,
@@ -16,69 +17,50 @@ import {
   Sunset,
   Timer,
   Users,
-  Waves,
 } from "lucide-react";
 import { HorizonFlourish } from "./HorizonFlourish";
 import { InteractivePreviewCard } from "./InteractivePreviewCard";
+import {
+  LandingFaqSection,
+  LiveCaptureBentoCard,
+  SoundscapeSamplerStrip,
+  StudioShowcaseFrame,
+} from "./LandingShowcases";
 import { PwaInstallButton } from "./PwaManager";
 import { SkyBackdrop } from "./SkyBackdrop";
 import { ThemeToggle } from "./ThemeProvider";
 import { TickedBrand } from "./TickedLogo";
 
-const FEATURE_CARDS = [
+const DAY_RHYTHM = [
   {
-    icon: Sparkles,
-    accent:
-      "bg-ember-500/15 text-ember-600 dark:bg-ember-400/15 dark:text-ember-300",
-    eyebrow: "Natural Capture",
-    title: "Write naturally, organize automatically",
-    description:
-      'Type phrases like "Send brief tomorrow !high weekly" to auto-set due dates, priority, and recurrence — plus spacious multi-line notes underneath.',
-  },
-  {
+    step: "01",
+    phase: "Morning Capture",
     icon: Sun,
     accent:
       "bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
-    eyebrow: "Daily Clarity",
-    title: "My Day & 7-Day Upcoming queues",
+    title: "Dump what's on your mind in plain English",
     description:
-      "Overdue and due-today tasks automatically gather in My Day, while Upcoming gives you a clean 7-day horizon across every collection.",
+      'Open My Day, press "/", and type naturally — dates, priorities, and multi-line notes fall into place without modal clutter.',
   },
   {
+    step: "02",
+    phase: "Midday Deep Work",
     icon: Timer,
     accent:
       "bg-sage-500/15 text-sage-500 dark:bg-sage-400/15 dark:text-sage-400",
-    eyebrow: "Focus Studio",
-    title: "Pomodoro timer & ambient soundscapes",
+    title: "Pick one task and turn on gentle rain",
     description:
-      "Lock in on a single task with a built-in focus timer and procedural Rain, Brown Noise, or Fireplace audio on both desktop and mobile.",
+      "Launch a 25-minute Focus Sprint with procedural Rain, Brown Noise, or Fireplace audio so you finish one meaningful thing at a time.",
   },
   {
+    step: "03",
+    phase: "Evening Shutdown",
     icon: Sunset,
     accent:
-      "bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
-    eyebrow: "Calm Closure",
-    title: "Evening Shutdown ritual",
-    description:
-      "Wrap up your day by reviewing what you finished and rolling unfinished tasks cleanly to tomorrow in one click — zero guilt.",
-  },
-  {
-    icon: PanelRight,
-    accent:
-      "bg-sky-500/15 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300",
-    eyebrow: "Deep Detail",
-    title: "Slide-over task inspector & checklists",
-    description:
-      "Click any task to expand multi-line notes, nested subtasks with progress tracking, and custom date, priority, and repeat pickers.",
-  },
-  {
-    icon: Users,
-    accent:
       "bg-ember-500/15 text-ember-600 dark:bg-ember-400/15 dark:text-ember-300",
-    eyebrow: "Private & Portable",
-    title: "Shared collections & full export",
+    title: "Celebrate wins and close the day cleanly",
     description:
-      "Keep lists private or invite collaborators as editors or viewers. Install as a PWA and export everything to Markdown, CSV, or JSON anytime.",
+      "Review everything you ticked, then roll unfinished tasks to tomorrow in one click so your evening actually feels like yours.",
   },
 ] as const;
 
@@ -88,7 +70,7 @@ export function LandingPage() {
       <SkyBackdrop />
       <HorizonFlourish />
 
-      {/* Top Navigation */}
+      {/* Top Frosted Navigation */}
       <header className="sticky top-0 z-30 border-b border-stone-900/[0.06] bg-paper/75 backdrop-blur-xl dark:border-white/[0.06] dark:bg-obsidian/75">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5 sm:px-8 lg:px-10">
           <Link
@@ -103,16 +85,34 @@ export function LandingPage() {
             className="hidden items-center gap-6 text-xs font-semibold text-ink-soft md:flex dark:text-[#C4BDB3]"
           >
             <a
+              href="#preview"
+              className="transition-colors hover:text-ink dark:hover:text-white"
+            >
+              Preview
+            </a>
+            <a
               href="#features"
               className="transition-colors hover:text-ink dark:hover:text-white"
             >
               Features
             </a>
+            <a
+              href="#soundscapes"
+              className="transition-colors hover:text-ink dark:hover:text-white"
+            >
+              Soundscapes
+            </a>
+            <a
+              href="#faq"
+              className="transition-colors hover:text-ink dark:hover:text-white"
+            >
+              FAQ
+            </a>
             <Link
               href="/demo"
               className="transition-colors hover:text-ember-600 dark:hover:text-ember-300"
             >
-              Interactive Demo
+              Live Demo
             </Link>
           </nav>
 
@@ -137,10 +137,9 @@ export function LandingPage() {
       </header>
 
       <main id="main-content" className="flex-1">
-        {/* Hero Section */}
-        <section className="mx-auto max-w-7xl px-5 pb-16 pt-12 sm:px-8 sm:pt-16 lg:px-10 lg:pb-24 lg:pt-20">
+        {/* 1. Editorial Hero Stage */}
+        <section className="mx-auto max-w-7xl px-5 pb-14 pt-12 sm:px-8 sm:pt-16 lg:px-10 lg:pb-20 lg:pt-20">
           <div className="grid items-center gap-12 lg:grid-cols-[1.08fr_1fr] lg:gap-16">
-            {/* Left Copy & Primary CTAs */}
             <div className="mx-auto max-w-xl text-center lg:mx-0 lg:max-w-none lg:text-left">
               <div className="inline-flex items-center gap-2 rounded-full border border-stone-900/10 bg-paper-elevated/85 px-3.5 py-1.5 shadow-atelier-xs backdrop-blur-md animate-rise-in dark:border-white/10 dark:bg-white/[0.05]">
                 <span className="relative flex h-2 w-2" aria-hidden="true">
@@ -153,7 +152,7 @@ export function LandingPage() {
               </div>
 
               <h1
-                className="mt-6 text-[2.5rem] font-semibold leading-[1.06] tracking-[-0.038em] text-ink sm:text-[3.35rem] lg:text-[3.8rem] dark:text-[#FAF7F2] animate-rise-in"
+                className="mt-6 text-[2.5rem] font-semibold leading-[1.06] tracking-[-0.038em] text-ink sm:text-[3.35rem] lg:text-[3.85rem] dark:text-[#FAF7F2] animate-rise-in"
                 style={{ animationDelay: "70ms" }}
               >
                 A calmer way to{" "}
@@ -172,7 +171,6 @@ export function LandingPage() {
                 a peaceful evening shutdown ritual.
               </p>
 
-              {/* CTA Pair */}
               <div
                 className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start animate-rise-in"
                 style={{ animationDelay: "190ms" }}
@@ -197,7 +195,6 @@ export function LandingPage() {
                 </Link>
               </div>
 
-              {/* Quiet Reassurance Strip */}
               <div
                 className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-ink-muted lg:justify-start animate-rise-in dark:text-[#8E877E]"
                 style={{ animationDelay: "240ms" }}
@@ -226,7 +223,6 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Right Interactive Live Preview */}
             <div
               className="mx-auto w-full max-w-lg lg:mx-0 lg:max-w-none animate-rise-in"
               style={{ animationDelay: "160ms" }}
@@ -246,7 +242,36 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Feature Bento Grid */}
+        {/* 2. Interactive Studio Preview Frame (Show, Don't Tell) */}
+        <section
+          id="preview"
+          aria-labelledby="preview-heading"
+          className="mx-auto max-w-6xl px-5 py-12 sm:px-8 lg:px-10"
+        >
+          <div className="mx-auto mb-8 max-w-2xl text-center">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ember-600 dark:text-ember-400">
+              Inside the Workspace
+            </p>
+            <h2
+              id="preview-heading"
+              className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl dark:text-[#FAF7F2]"
+            >
+              See how calm{" "}
+              <em className="font-serif font-normal italic text-ember-600 dark:text-ember-400">
+                clarity
+              </em>{" "}
+              looks in motion.
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-ink-soft sm:text-base dark:text-[#A39C92]">
+              Switch between My Day, the Task Detail Inspector, and the Evening
+              Shutdown ritual below — every widget is clickable.
+            </p>
+          </div>
+
+          <StudioShowcaseFrame />
+        </section>
+
+        {/* 3. Asymmetric Feature Bento Grid */}
         <section
           id="features"
           aria-labelledby="features-heading"
@@ -254,7 +279,7 @@ export function LandingPage() {
         >
           <div className="mx-auto max-w-2xl text-center">
             <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ember-600 dark:text-ember-400">
-              Thoughtful Workflow
+              Crafted Capabilities
             </p>
             <h2
               id="features-heading"
@@ -266,84 +291,240 @@ export function LandingPage() {
               </em>{" "}
               nothing you don&rsquo;t.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-ink-soft sm:text-base dark:text-[#A39C92]">
-              Designed to feel like warm paper and quiet ink — fast with
-              keyboard shortcuts, gentle on mobile, and ready for real work.
-            </p>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURE_CARDS.map((card) => {
-              const Icon = card.icon;
-              return (
-                <article
-                  key={card.title}
-                  className="atelier-surface group rounded-[24px] p-6 transition-all duration-200 hover:-translate-y-0.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`flex h-10 w-10 items-center justify-center rounded-2xl ${card.accent}`}
-                    >
-                      <Icon className="h-5 w-5" aria-hidden="true" />
+          {/* Top Asymmetric Row: 7-col Interactive Capture + 5-col Keyboard Velocity */}
+          <div className="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <LiveCaptureBentoCard />
+            </div>
+
+            <article className="atelier-surface flex flex-col justify-between rounded-[26px] p-6 sm:p-7 lg:col-span-5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+                    <Keyboard className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
+                    Keyboard Velocity
+                  </span>
+                </div>
+
+                <h3 className="mt-4 text-lg font-semibold tracking-[-0.02em] text-ink sm:text-xl dark:text-[#FAF7F2]">
+                  Instant command palette &amp; calm shortcuts
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-ink-soft dark:text-[#A39C92]">
+                  Jump across collections, search every task and note, or launch
+                  a focus sprint without lifting your hands.
+                </p>
+              </div>
+
+              <div className="mt-6 space-y-2.5">
+                {[
+                  {
+                    keys: ["Ctrl", "K"],
+                    label: "Global search, views & instant capture",
+                  },
+                  {
+                    keys: ["/"],
+                    label: "Focus quick-capture bar in any list",
+                  },
+                  {
+                    keys: ["Enter"],
+                    label: "Insert a new line inside task notes",
+                  },
+                  {
+                    keys: ["Ctrl", "Enter"],
+                    label: "Save multi-line notes or add task",
+                  },
+                ].map((shortcut) => (
+                  <div
+                    key={shortcut.label}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-900/[0.07] bg-paper/75 px-3.5 py-2.5 text-xs dark:border-white/[0.07] dark:bg-white/[0.03]"
+                  >
+                    <span className="text-ink-soft dark:text-[#C4BDB3]">
+                      {shortcut.label}
                     </span>
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
-                      {card.eyebrow}
+                    <span className="flex shrink-0 items-center gap-1">
+                      {shortcut.keys.map((k) => (
+                        <kbd
+                          key={k}
+                          className="inline-flex items-center gap-0.5 rounded-md border border-stone-900/15 bg-paper-elevated px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink shadow-atelier-xs dark:border-white/15 dark:bg-white/[0.06] dark:text-[#FAF7F2]"
+                        >
+                          {k === "Ctrl" && (
+                            <Command className="h-2.5 w-2.5" aria-hidden="true" />
+                          )}
+                          {k}
+                        </kbd>
+                      ))}
                     </span>
                   </div>
-                  <h3 className="mt-5 text-base font-semibold tracking-[-0.02em] text-ink dark:text-[#FAF7F2]">
-                    {card.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-ink-soft dark:text-[#A39C92]">
-                    {card.description}
-                  </p>
-                </article>
-              );
-            })}
+                ))}
+              </div>
+            </article>
           </div>
 
-          {/* Ambient Soundscapes Spotlight Strip */}
-          <div className="atelier-surface mt-8 flex flex-col items-start justify-between gap-6 rounded-[26px] p-6 sm:p-8 lg:flex-row lg:items-center">
-            <div className="max-w-xl">
-              <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-sage-500 dark:text-sage-400">
-                Built-In Focus Atmosphere
-              </p>
-              <h3 className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-ink dark:text-[#FAF7F2]">
-                Leave noisy browser tabs behind.
+          {/* Bottom 3-Column Supporting Row */}
+          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-3">
+            <article className="atelier-surface rounded-[24px] p-6">
+              <div className="flex items-center justify-between">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-ember-500/15 text-ember-600 dark:bg-ember-400/15 dark:text-ember-300">
+                  <Users className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
+                  Collaboration
+                </span>
+              </div>
+              <h3 className="mt-4 text-base font-semibold tracking-[-0.02em] text-ink dark:text-[#FAF7F2]">
+                Shared collections with roles
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-ink-soft dark:text-[#A39C92]">
-                Start a 25-minute focus sprint on any task and blend procedural
-                ambient audio right inside Ticked — no external apps required.
+                Keep lists private by default, or invite teammates and family as{" "}
+                <strong className="font-semibold text-ink dark:text-[#FAF7F2]">
+                  Editors
+                </strong>{" "}
+                or read-only{" "}
+                <strong className="font-semibold text-ink dark:text-[#FAF7F2]">
+                  Viewers
+                </strong>
+                .
               </p>
-            </div>
+            </article>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-2 rounded-2xl border border-stone-900/10 bg-paper/80 px-4 py-2.5 text-xs font-semibold text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#FAF7F2]">
-                <CloudRain
-                  className="h-4 w-4 text-sky-600 dark:text-sky-400"
-                  aria-hidden="true"
-                />
-                Rain
-              </span>
-              <span className="inline-flex items-center gap-2 rounded-2xl border border-stone-900/10 bg-paper/80 px-4 py-2.5 text-xs font-semibold text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#FAF7F2]">
-                <Waves
-                  className="h-4 w-4 text-sage-500 dark:text-sage-400"
-                  aria-hidden="true"
-                />
-                Brown Noise
-              </span>
-              <span className="inline-flex items-center gap-2 rounded-2xl border border-stone-900/10 bg-paper/80 px-4 py-2.5 text-xs font-semibold text-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-[#FAF7F2]">
-                <Flame
-                  className="h-4 w-4 text-ember-600 dark:text-ember-400"
-                  aria-hidden="true"
-                />
-                Fireplace
-              </span>
-            </div>
+            <article className="atelier-surface rounded-[24px] p-6">
+              <div className="flex items-center justify-between">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sage-500/15 text-sage-500 dark:bg-sage-400/15 dark:text-sage-400">
+                  <Lock className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
+                  Security
+                </span>
+              </div>
+              <h3 className="mt-4 text-base font-semibold tracking-[-0.02em] text-ink dark:text-[#FAF7F2]">
+                Strict tenant isolation
+              </h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-soft dark:text-[#A39C92]">
+                Signed HttpOnly sessions, PKCE Google OAuth, verified recovery
+                flows, and Row-Level Security keep every workspace private.
+              </p>
+            </article>
+
+            <article className="atelier-surface rounded-[24px] p-6">
+              <div className="flex items-center justify-between">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                  <Download className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted dark:text-[#8E877E]">
+                  Data Ownership
+                </span>
+              </div>
+              <h3 className="mt-4 text-base font-semibold tracking-[-0.02em] text-ink dark:text-[#FAF7F2]">
+                Zero lock-in, 1-click export
+              </h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-soft dark:text-[#A39C92]">
+                Your notes belong to you. Export every collection, note, and
+                subtask anytime as{" "}
+                <span className="font-mono text-xs text-ink dark:text-[#FAF7F2]">
+                  Markdown
+                </span>
+                ,{" "}
+                <span className="font-mono text-xs text-ink dark:text-[#FAF7F2]">
+                  CSV
+                </span>
+                , or{" "}
+                <span className="font-mono text-xs text-ink dark:text-[#FAF7F2]">
+                  JSON
+                </span>
+                .
+              </p>
+            </article>
           </div>
         </section>
 
-        {/* Bottom CTA Section */}
-        <section className="mx-auto max-w-5xl px-5 pb-20 pt-8 sm:px-8">
+        {/* 4. Playable Ambient Soundscapes Section */}
+        <section
+          id="soundscapes"
+          aria-label="Playable Focus Soundscapes"
+          className="mx-auto max-w-7xl px-5 py-6 sm:px-8 lg:px-10"
+        >
+          <SoundscapeSamplerStrip />
+        </section>
+
+        {/* 5. Three-Beat Editorial Rhythm: A Calm Day in Ticked */}
+        <section
+          aria-labelledby="rhythm-heading"
+          className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10"
+        >
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ember-600 dark:text-ember-400">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              Daily Cadence
+            </p>
+            <h2
+              id="rhythm-heading"
+              className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl dark:text-[#FAF7F2]"
+            >
+              A calm rhythm from{" "}
+              <em className="font-serif font-normal italic text-ember-600 dark:text-ember-400">
+                morning
+              </em>{" "}
+              to shutdown.
+            </h2>
+          </div>
+
+          <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
+            {DAY_RHYTHM.map((beat) => {
+              const Icon = beat.icon;
+              return (
+                <div
+                  key={beat.step}
+                  className="atelier-surface relative rounded-[24px] p-6"
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`flex h-10 w-10 items-center justify-center rounded-2xl ${beat.accent}`}
+                    >
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="font-mono text-xs font-bold tracking-[0.14em] text-ink-muted/70 dark:text-[#7E786F]">
+                      {beat.step} · {beat.phase.toUpperCase()}
+                    </span>
+                  </div>
+                  <h3 className="mt-5 text-base font-semibold tracking-[-0.02em] text-ink dark:text-[#FAF7F2]">
+                    {beat.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-ink-soft dark:text-[#A39C92]">
+                    {beat.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 6. Lightweight FAQ Accordion */}
+        <section
+          id="faq"
+          aria-labelledby="faq-heading"
+          className="mx-auto max-w-3xl px-5 py-12 sm:px-8"
+        >
+          <div className="mb-8 text-center">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ember-600 dark:text-ember-400">
+              Questions &amp; Answers
+            </p>
+            <h2
+              id="faq-heading"
+              className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-3xl dark:text-[#FAF7F2]"
+            >
+              Good to know before you start.
+            </h2>
+          </div>
+
+          <LandingFaqSection />
+        </section>
+
+        {/* 7. Bottom CTA Section */}
+        <section className="mx-auto max-w-5xl px-5 pb-20 pt-10 sm:px-8">
           <div className="atelier-surface relative overflow-hidden rounded-[30px] px-6 py-12 text-center sm:px-12 sm:py-16">
             <div
               aria-hidden="true"
@@ -387,7 +568,7 @@ export function LandingPage() {
         </section>
       </main>
 
-      {/* Minimal Footer */}
+      {/* Minimal Editorial Footer */}
       <footer className="border-t border-stone-900/[0.07] bg-paper/60 backdrop-blur-md dark:border-white/[0.07] dark:bg-obsidian/60">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 py-7 text-xs text-ink-muted sm:flex-row sm:px-8 lg:px-10 dark:text-[#8E877E]">
           <div className="flex items-center gap-3">
