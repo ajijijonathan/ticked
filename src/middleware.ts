@@ -24,7 +24,6 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/admin") ||
     pathname.startsWith("/api/auth/resend-verification");
   const isProtectedPage =
-    pathname === "/" ||
     pathname === "/admin" ||
     pathname.startsWith("/admin/");
 
@@ -71,7 +70,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/",
     "/admin",
     "/admin/:path*",
     "/login",

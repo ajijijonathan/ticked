@@ -7,10 +7,10 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   Lock,
   Mail,
+  Play,
   ShieldCheck,
   Sparkles,
   User,
@@ -337,12 +337,6 @@ export function AuthForm({
     }
   };
 
-  const fillDemoAccount = () => {
-    setEmail("testuser@example.com");
-    setPassword("Password123!");
-    setErrorMessage(null);
-  };
-
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       <SkyBackdrop />
@@ -350,7 +344,13 @@ export function AuthForm({
 
       {/* Spacious Floating Top Bar */}
       <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 animate-fade-in sm:px-10 sm:pt-8">
-        <TickedBrand size="md" />
+        <Link
+          href="/"
+          className="transition-opacity hover:opacity-90"
+          aria-label="Back to Ticked home"
+        >
+          <TickedBrand size="md" />
+        </Link>
 
         <div className="flex items-center gap-2.5">
           <PwaInstallButton />
@@ -674,32 +674,29 @@ export function AuthForm({
                 </div>
               </form>
 
-              {!isSignup && (
-                <div
-                  className="mt-6 flex items-center justify-between gap-4 border-t border-stone-900/[0.08] pt-5 animate-rise-in dark:border-white/[0.08]"
-                  style={{ animationDelay: "340ms" }}
-                >
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-soft sm:text-[13px] dark:text-[#C4BDB3]">
-                      <KeyRound
-                        className="h-3.5 w-3.5 text-ember-500 dark:text-ember-400"
-                        aria-hidden="true"
-                      />
-                      Demo account
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-ink-muted dark:text-[#8E877E]">
-                      testuser@example.com
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={fillDemoAccount}
-                    className="shrink-0 rounded-xl border border-stone-900/15 bg-paper px-4 py-2 text-sm font-semibold text-ink transition-all hover:border-ember-500/50 hover:text-ember-600 active:scale-[0.97] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#F5F1E8] dark:hover:border-ember-400/50 dark:hover:text-ember-300"
-                  >
-                    Use demo
-                  </button>
+              <div
+                className="mt-6 flex items-center justify-between gap-4 border-t border-stone-900/[0.08] pt-5 animate-rise-in dark:border-white/[0.08]"
+                style={{ animationDelay: "340ms" }}
+              >
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-soft sm:text-[13px] dark:text-[#C4BDB3]">
+                    <Play
+                      className="h-3.5 w-3.5 text-ember-500 dark:text-ember-400"
+                      aria-hidden="true"
+                    />
+                    Just exploring?
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-ink-muted dark:text-[#8E877E]">
+                    Try the full workspace without signing up
+                  </p>
                 </div>
-              )}
+                <Link
+                  href="/demo"
+                  className="shrink-0 rounded-xl border border-stone-900/15 bg-paper px-4 py-2 text-sm font-semibold text-ink transition-all hover:border-ember-500/50 hover:text-ember-600 active:scale-[0.97] dark:border-white/15 dark:bg-white/[0.05] dark:text-[#F5F1E8] dark:hover:border-ember-400/50 dark:hover:text-ember-300"
+                >
+                  Live demo
+                </Link>
+              </div>
             </div>
 
             <p className="mt-5 text-center font-mono text-xs tracking-[0.04em] text-ink-muted/85 lg:hidden dark:text-[#8E877E]">

@@ -21,6 +21,7 @@ import {
   Pencil,
   Plus,
   Repeat,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
@@ -36,6 +37,14 @@ import {
   getTodayDateString,
   getTomorrowDateString,
 } from "@/lib/dates";
+import {
+  clearDemoLists,
+  createNextDemoRecurringItem,
+  loadDemoLists,
+  makeLocalId,
+  normalizeDemoDueDate,
+  saveDemoLists,
+} from "@/lib/demo-data";
 import { parseNaturalTask } from "@/lib/naturalTaskParser";
 import {
   PRIORITY_WEIGHT,
@@ -79,6 +88,7 @@ import { useToast } from "./ToastProvider";
 interface WorkspaceAppProps {
   user: UserSummary;
   initialLists: ListWithItemsDTO[];
+  demoMode?: boolean;
 }
 
 const REMINDERS_ENABLED_KEY = "ticked-reminders-enabled";
@@ -115,12 +125,14 @@ function getTimeGreeting(): string {
 export function WorkspaceApp({
   user: initialUser,
   initialLists,
+  demoMode = false,
 }: WorkspaceAppProps) {
   const router = useRouter();
   const { showError, showSuccess } = useToast();
 
   const [currentUser, setCurrentUser] = useState<UserSummary>(initialUser);
   const [lists, setLists] = useState<ListWithItemsDTO[]>(initialLists);
+  const demoHydratedRef = useRef(false);
   const [activeView, setActiveView] = useState<WorkspaceView>("overview");
   const [activeListId, setActiveListId] = useState<string | null>(
     initialLists[0]?.id ?? null
@@ -249,6 +261,15 @@ export function WorkspaceApp({
         }
       }
 
+      // Hydrate browser-local demo state cleanly after mount
+      if (demoMode) {
+        const storedDemo = loadDemoLists();
+        setLists(storedDemo);
+        setActiveListId(storedDemo[0]?.id ?? null);
+        demoHydratedRef.current = true;
+        return;
+      }
+
       // Optional first-time signup walkthrough (?welcome=1 or brand-new empty account)
       const walkthroughKey = `${WALKTHROUGH_SEEN_PREFIX}${initialUser.id}`;
       const params = new URLSearchParams(window.location.search);
@@ -269,7 +290,22 @@ export function WorkspaceApp({
     } catch {
       setDateStamp("");
     }
-  }, [initialUser.emailVerified, initialUser.id, initialLists.length]);
+  }, [demoMode, initialUser.emailVerified, initialUser.id, initialLists.length]);
+
+  useEffect(() => {
+    if (!demoMode || !demoHydratedRef.current) return;
+    saveDemoLists(lists);
+  }, [demoMode, lists]);
+
+  const handleResetDemo = useCallback(() => {
+    const fresh = clearDemoLists();
+    setLists(fresh);
+    setActiveListId(fresh[0]?.id ?? null);
+    setActiveView("overview");
+    setFocusTarget(null);
+    setInspectedItemId(null);
+    showSuccess("Demo workspace reset to sample tasks.");
+  }, [showSuccess]);
 
   const dismissWalkthrough = useCallback(() => {
     setWalkthroughOpen(false);
@@ -544,6 +580,32 @@ export function WorkspaceApp({
     title: string,
     color: string
   ): Promise<boolean> => {
+    if (demoMode) {
+      const nowIso = new Date().toISOString();
+      const created: ListWithItemsDTO = {
+        id: makeLocalId("demo-list"),
+        title: title.trim(),
+        color,
+        isOwner: true,
+        accessRole: "owner",
+        ownerName: currentUser.name,
+        ownerEmail: currentUser.email,
+        shares: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        items: [],
+      };
+      setLists((prev) => [...prev, created]);
+      setActiveListId(created.id);
+      setActiveView("list");
+      setStatusFilter("all");
+      setSearchQuery("");
+      setMobileMenuOpen(false);
+      showSuccess(`Created "${created.title}".`);
+      announce(`Created list ${created.title}`);
+      return true;
+    }
+
     try {
       const res = await fetch("/api/lists", {
         method: "POST",
@@ -576,6 +638,20 @@ export function WorkspaceApp({
     title: string,
     color: string
   ): Promise<boolean> => {
+    if (demoMode) {
+      const trimmed = title.trim();
+      setLists((prev) =>
+        prev.map((l) =>
+          l.id === listId
+            ? { ...l, title: trimmed, color, updatedAt: new Date().toISOString() }
+            : l
+        )
+      );
+      showSuccess(`Renamed to "${trimmed}".`);
+      announce(`Renamed list to ${trimmed}`);
+      return true;
+    }
+
     try {
       const res = await fetch(`/api/lists/${listId}`, {
         method: "PATCH",
@@ -602,6 +678,23 @@ export function WorkspaceApp({
     if (!listToDelete) return;
     setIsDeletingList(true);
     const target = listToDelete;
+
+    if (demoMode) {
+      const remaining = lists.filter((l) => l.id !== target.id);
+      setLists(remaining);
+      if (activeListId === target.id) {
+        setActiveListId(remaining[0]?.id ?? null);
+        if (remaining.length === 0) {
+          setActiveView("overview");
+        }
+      }
+      setListToDelete(null);
+      setIsDeletingList(false);
+      showSuccess(`Deleted "${target.title}".`);
+      announce(`Deleted list ${target.title}`);
+      return;
+    }
+
     try {
       const res = await fetch(`/api/lists/${target.id}`, {
         method: "DELETE",
@@ -660,6 +753,41 @@ export function WorkspaceApp({
       subtasks?: Array<{ title: string; isDone: boolean }>;
     }
   ): Promise<ItemDTO | null> => {
+    if (demoMode) {
+      const nowIso = new Date().toISOString();
+      const itemId = makeLocalId("demo-item");
+      const isDone = Boolean(payload.isDone);
+      const created: ItemDTO = {
+        id: itemId,
+        title: payload.title.trim(),
+        notes: payload.notes ?? null,
+        isDone,
+        priority: payload.priority ?? "medium",
+        position: 0,
+        recurrence: payload.recurrence ?? "none",
+        dueDate: normalizeDemoDueDate(payload.dueDate),
+        completedAt: isDone ? nowIso : null,
+        listId,
+        subtasks: (payload.subtasks ?? []).map((s, idx) => ({
+          id: makeLocalId("demo-sub"),
+          title: s.title,
+          isDone: s.isDone,
+          position: idx,
+          itemId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setLists((prev) =>
+        prev.map((l) =>
+          l.id === listId ? { ...l, items: [created, ...l.items] } : l
+        )
+      );
+      return created;
+    }
+
     try {
       const res = await fetch(`/api/lists/${listId}/items`, {
         method: "POST",
@@ -748,6 +876,26 @@ export function WorkspaceApp({
       if (itemsToRoll.length === 0) return 0;
       const tomorrow = getTomorrowDateString();
 
+      if (demoMode) {
+        const tomorrowIso = normalizeDemoDueDate(tomorrow);
+        const ids = new Set(itemsToRoll.map((i) => i.id));
+        const nowIso = new Date().toISOString();
+        setLists((prev) =>
+          prev.map((l) => ({
+            ...l,
+            items: l.items.map((i) =>
+              ids.has(i.id)
+                ? { ...i, dueDate: tomorrowIso, updatedAt: nowIso }
+                : i
+            ),
+          }))
+        );
+        showSuccess(
+          `Rolled ${ids.size} ${ids.size === 1 ? "task" : "tasks"} to tomorrow.`
+        );
+        return ids.size;
+      }
+
       const results = await Promise.all(
         itemsToRoll.map(async (item) => {
           try {
@@ -786,12 +934,51 @@ export function WorkspaceApp({
 
       return updatedById.size;
     },
-    [showError, showSuccess]
+    [demoMode, showError, showSuccess]
   );
 
   const handleToggleDone = async (item: ItemDTO) => {
     const nextDone = !item.isDone;
     const optimisticCompletedAt = nextDone ? new Date().toISOString() : null;
+
+    if (demoMode) {
+      const nextRecurring = nextDone
+        ? createNextDemoRecurringItem(item)
+        : null;
+      setLists((prev) =>
+        prev.map((l) =>
+          l.id === item.listId
+            ? {
+                ...l,
+                items: [
+                  ...(nextRecurring ? [nextRecurring] : []),
+                  ...l.items.map((i) =>
+                    i.id === item.id
+                      ? {
+                          ...i,
+                          isDone: nextDone,
+                          completedAt: optimisticCompletedAt,
+                          updatedAt: new Date().toISOString(),
+                        }
+                      : i
+                  ),
+                ],
+              }
+            : l
+        )
+      );
+      if (nextRecurring) {
+        showSuccess(
+          `Completed! Scheduled next ${nextRecurring.recurrence} occurrence.`
+        );
+      }
+      announce(
+        nextDone
+          ? `Marked "${item.title}" as done`
+          : `Marked "${item.title}" as open`
+      );
+      return;
+    }
 
     setLists((prev) =>
       prev.map((l) =>
@@ -877,6 +1064,32 @@ export function WorkspaceApp({
       recurrence: Recurrence;
     }
   ): Promise<boolean> => {
+    if (demoMode) {
+      const nowIso = new Date().toISOString();
+      const normalizedDue = normalizeDemoDueDate(updates.dueDate);
+      setLists((prev) =>
+        prev.map((l) => ({
+          ...l,
+          items: l.items.map((i) =>
+            i.id === itemId
+              ? {
+                  ...i,
+                  title: updates.title.trim(),
+                  notes: updates.notes,
+                  dueDate: normalizedDue,
+                  priority: updates.priority,
+                  recurrence: updates.recurrence,
+                  updatedAt: nowIso,
+                }
+              : i
+          ),
+        }))
+      );
+      showSuccess("Task updated.");
+      announce(`Updated task ${updates.title}`);
+      return true;
+    }
+
     try {
       const res = await fetch(`/api/items/${itemId}`, {
         method: "PATCH",
@@ -919,6 +1132,34 @@ export function WorkspaceApp({
 
     if (focusTarget?.item.id === item.id) {
       setFocusTarget(null);
+    }
+
+    if (demoMode) {
+      announce(`Deleted task ${item.title}`);
+      showSuccess(`Deleted "${item.title}"`, {
+        durationMs: 5500,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            const restored = await createItemInList(item.listId, {
+              title: item.title,
+              notes: item.notes,
+              dueDate: item.dueDate,
+              priority: item.priority,
+              recurrence: item.recurrence,
+              isDone: item.isDone,
+              subtasks: item.subtasks.map((s) => ({
+                title: s.title,
+                isDone: s.isDone,
+              })),
+            });
+            if (restored) {
+              showSuccess(`Restored "${restored.title}".`);
+            }
+          },
+        },
+      });
+      return;
     }
 
     try {
@@ -1017,6 +1258,8 @@ export function WorkspaceApp({
     setDraggingItemId(null);
     setDragOverItemId(null);
 
+    if (demoMode) return;
+
     try {
       const res = await fetch(`/api/lists/${activeList.id}/reorder`, {
         method: "POST",
@@ -1037,6 +1280,35 @@ export function WorkspaceApp({
     itemId: string,
     title: string
   ): Promise<boolean> => {
+    if (demoMode) {
+      const nowIso = new Date().toISOString();
+      setLists((prev) =>
+        prev.map((l) => ({
+          ...l,
+          items: l.items.map((i) =>
+            i.id === itemId
+              ? {
+                  ...i,
+                  subtasks: [
+                    ...i.subtasks,
+                    {
+                      id: makeLocalId("demo-sub"),
+                      title: title.trim(),
+                      isDone: false,
+                      position: i.subtasks.length,
+                      itemId,
+                      createdAt: nowIso,
+                      updatedAt: nowIso,
+                    },
+                  ],
+                }
+              : i
+          ),
+        }))
+      );
+      return true;
+    }
+
     try {
       const res = await fetch(`/api/items/${itemId}/subtasks`, {
         method: "POST",
@@ -1082,6 +1354,8 @@ export function WorkspaceApp({
       }))
     );
 
+    if (demoMode) return;
+
     try {
       const res = await fetch(`/api/subtasks/${subtask.id}`, {
         method: "PATCH",
@@ -1126,6 +1400,8 @@ export function WorkspaceApp({
         }),
       }))
     );
+
+    if (demoMode) return;
 
     try {
       const res = await fetch(`/api/subtasks/${subtaskId}`, {
@@ -1262,6 +1538,12 @@ export function WorkspaceApp({
               <TickedBrand size="sm" />
             </button>
 
+            {demoMode && (
+              <span className="inline-flex items-center rounded-full border border-ember-500/30 bg-ember-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-ember-700 dark:border-ember-400/30 dark:bg-ember-400/15 dark:text-ember-300">
+                Live Demo
+              </span>
+            )}
+
             <div className="ml-2 hidden items-center gap-2 md:flex">
               <span
                 aria-live="polite"
@@ -1325,7 +1607,7 @@ export function WorkspaceApp({
             </button>
 
             {/* Admin Shortcut (only visible to allowlisted ADMIN_EMAILS) */}
-            {currentUser.isAdmin && (
+            {!demoMode && currentUser.isAdmin && (
               <Link
                 href="/admin"
                 title="Open Founder Admin Dashboard"
@@ -1337,54 +1619,110 @@ export function WorkspaceApp({
               </Link>
             )}
 
-            {/* Account Settings / Export / Reminders Button */}
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              title="Account settings, reminders & export"
-              aria-label="Open account settings, reminders, and export"
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-stone-900/[0.08] bg-paper-elevated/85 px-2 py-1 shadow-atelier-xs transition-all hover:border-ember-500/40 sm:pl-1.5 sm:pr-3 dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:border-ember-400/40"
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-6 w-6 items-center justify-center rounded-full bg-ember-500 text-[10px] font-bold text-white"
-              >
-                {userInitials}
-              </span>
-              <span className="hidden max-w-[120px] truncate text-xs font-medium text-ink sm:inline dark:text-[#E5DFD5]">
-                {currentUser.name ?? currentUser.email}
-              </span>
-              {remindersEnabled ? (
-                <Bell
-                  className="hidden h-3 w-3 text-sage-500 sm:inline dark:text-sage-400"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Settings
-                  className="hidden h-3 w-3 text-ink-muted sm:inline"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
+            {demoMode ? (
+              <>
+                <ThemeToggle />
+                <Link
+                  href="/login"
+                  className="inline-flex h-9 items-center rounded-xl border border-stone-900/10 bg-paper-elevated px-3 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-stone-900/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  Sign in
+                </Link>
+                <Link
+                  href="/signup"
+                  className="btn-ink h-9 gap-1.5 px-3.5 text-xs"
+                >
+                  <span>Sign up free</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </>
+            ) : (
+              <>
+                {/* Account Settings / Export / Reminders Button */}
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  title="Account settings, reminders & export"
+                  aria-label="Open account settings, reminders, and export"
+                  className="inline-flex h-9 items-center gap-2 rounded-full border border-stone-900/[0.08] bg-paper-elevated/85 px-2 py-1 shadow-atelier-xs transition-all hover:border-ember-500/40 sm:pl-1.5 sm:pr-3 dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:border-ember-400/40"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-6 w-6 items-center justify-center rounded-full bg-ember-500 text-[10px] font-bold text-white"
+                  >
+                    {userInitials}
+                  </span>
+                  <span className="hidden max-w-[120px] truncate text-xs font-medium text-ink sm:inline dark:text-[#E5DFD5]">
+                    {currentUser.name ?? currentUser.email}
+                  </span>
+                  {remindersEnabled ? (
+                    <Bell
+                      className="hidden h-3 w-3 text-sage-500 sm:inline dark:text-sage-400"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Settings
+                      className="hidden h-3 w-3 text-ink-muted sm:inline"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
 
-            <PwaInstallButton />
-            <ThemeToggle />
+                <PwaInstallButton />
+                <ThemeToggle />
 
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              disabled={isLoggingOut}
-              aria-label="Sign out"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated px-3 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-stone-900/20 hover:text-ink disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">
-                {isLoggingOut ? "Leaving..." : "Sign out"}
-              </span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={isLoggingOut}
+                  aria-label="Sign out"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated px-3 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-stone-900/20 hover:text-ink disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">
+                    {isLoggingOut ? "Leaving..." : "Sign out"}
+                  </span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
+
+      {/* Interactive Demo Sandbox Banner */}
+      {demoMode && (
+        <div className="border-b border-ember-500/20 bg-ember-500/[0.08] dark:border-ember-400/20 dark:bg-ember-400/10">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-2 text-xs sm:px-6 lg:px-8">
+            <p className="flex items-center gap-2 text-ink dark:text-[#FAF7F2]">
+              <Sparkles
+                className="h-3.5 w-3.5 shrink-0 text-ember-600 dark:text-ember-400"
+                aria-hidden="true"
+              />
+              <span>
+                <strong>Interactive Sandbox:</strong> Add tasks, drag to
+                reorder, test Focus soundscapes &amp; multi-line notes. Changes
+                stay privately in your browser.
+              </span>
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleResetDemo}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-900/15 bg-paper-elevated px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors hover:border-ember-500/40 hover:text-ember-600 dark:border-white/15 dark:bg-white/[0.06] dark:text-[#FAF7F2] dark:hover:text-ember-300"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                Reset demo
+              </button>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-ink-soft transition-colors hover:text-ink dark:text-[#C4BDB3] dark:hover:text-white"
+              >
+                Overview page
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Studio Three-Zone Atelier Shell */}
       <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-6 px-4 py-6 sm:px-6 lg:gap-7 lg:px-8">
@@ -1403,7 +1741,15 @@ export function WorkspaceApp({
             onCreateList={handleCreateList}
             onRenameList={handleRenameList}
             onRequestDeleteList={(list) => setListToDelete(list)}
-            onRequestShareList={(list) => setShareModalListId(list.id)}
+            onRequestShareList={(list) => {
+              if (demoMode) {
+                showSuccess(
+                  "Create a free account to share collections with collaborators."
+                );
+                return;
+              }
+              setShareModalListId(list.id);
+            }}
           />
         </aside>
 
@@ -1450,6 +1796,12 @@ export function WorkspaceApp({
                   }}
                   onRequestShareList={(list) => {
                     setMobileMenuOpen(false);
+                    if (demoMode) {
+                      showSuccess(
+                        "Create a free account to share collections with collaborators."
+                      );
+                      return;
+                    }
                     setShareModalListId(list.id);
                   }}
                 />
@@ -1460,7 +1812,7 @@ export function WorkspaceApp({
 
         {/* Center Main Canvas */}
         <main id="main-content" className="min-w-0 flex-1 pb-12">
-          {!currentUser.emailVerified && !verifyBannerDismissed && (
+          {!demoMode && !currentUser.emailVerified && !verifyBannerDismissed && (
             <div
               role="status"
               className="mx-auto mb-5 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 shadow-atelier-xs animate-fade-in dark:border-amber-400/25 dark:bg-amber-400/10"
@@ -1686,7 +2038,15 @@ export function WorkspaceApp({
                     <div className="flex shrink-0 flex-wrap items-center gap-2 self-end sm:self-center">
                       <button
                         type="button"
-                        onClick={() => setShareModalListId(activeList.id)}
+                        onClick={() => {
+                          if (demoMode) {
+                            showSuccess(
+                              "Create a free account to share collections with collaborators."
+                            );
+                            return;
+                          }
+                          setShareModalListId(activeList.id);
+                        }}
                         aria-label={`Share ${activeList.title}`}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/10 bg-paper-elevated px-3 py-1.5 text-xs font-semibold text-ink-soft shadow-atelier-xs transition-all hover:border-ember-500/40 hover:text-ember-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-[#C4BDB3] dark:hover:bg-white/10 dark:hover:text-ember-300"
                       >
@@ -2148,7 +2508,15 @@ export function WorkspaceApp({
         onSelectList={openList}
         onQuickCaptureTask={handlePaletteQuickCapture}
         onQuickCreateList={triggerQuickCreateList}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => {
+          if (demoMode) {
+            showSuccess(
+              "Sign up for a free account to unlock reminders, export, and account settings."
+            );
+            return;
+          }
+          setSettingsOpen(true);
+        }}
         onOpenShutdown={() => setShutdownOpen(true)}
         onOpenWalkthrough={() => setWalkthroughOpen(true)}
         onStartFocus={handleStartFocus}
