@@ -18,6 +18,7 @@ import {
   Timer,
   Users,
 } from "lucide-react";
+import { Hero3DCardStage } from "./Hero3DCardStage";
 import { HorizonFlourish } from "./HorizonFlourish";
 import { InteractivePreviewCard } from "./InteractivePreviewCard";
 import {
@@ -227,9 +228,11 @@ export function LandingPage() {
               className="mx-auto w-full max-w-lg lg:mx-0 lg:max-w-none animate-rise-in"
               style={{ animationDelay: "160ms" }}
             >
-              <InteractivePreviewCard />
-              <div className="mt-3 flex items-center justify-between px-2 text-xs text-ink-muted dark:text-[#8E877E]">
-                <span>Try ticking a task or typing one above.</span>
+              <Hero3DCardStage>
+                <InteractivePreviewCard showOnMobile compactWrapper />
+              </Hero3DCardStage>
+              <div className="mt-4 flex items-center justify-between px-2 text-xs text-ink-muted dark:text-[#8E877E]">
+                <span>Move pointer for subtle depth · tick any task above.</span>
                 <Link
                   href="/demo"
                   className="inline-flex items-center gap-1 font-semibold text-ember-600 hover:underline dark:text-ember-400"

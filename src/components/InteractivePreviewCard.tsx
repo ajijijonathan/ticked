@@ -40,12 +40,20 @@ const INITIAL_DEMO_TASKS: DemoTask[] = [
 
 const MAX_DEMO_TASKS = 5;
 
+interface InteractivePreviewCardProps {
+  showOnMobile?: boolean;
+  compactWrapper?: boolean;
+}
+
 /**
- * Interactive "Try Ticking One" mini-workspace preview on the auth page.
+ * Interactive "Try Ticking One" mini-workspace preview on the auth & landing pages.
  * Visitors can click checkboxes (with crisp stroke-draw, ripple burst, and optional
  * whisper-soft harmonic chime) and even add a quick sample task before signing up.
  */
-export function InteractivePreviewCard() {
+export function InteractivePreviewCard({
+  showOnMobile = false,
+  compactWrapper = false,
+}: InteractivePreviewCardProps = {}) {
   const [tasks, setTasks] = useState<DemoTask[]>(INITIAL_DEMO_TASKS);
   const [justTickedId, setJustTickedId] = useState<string | null>(null);
   const [hasInteracted, setHasInteracted] = useState(false);
@@ -160,7 +168,9 @@ export function InteractivePreviewCard() {
 
   return (
     <div
-      className="mt-8 hidden max-w-lg animate-rise-in lg:block"
+      className={`${compactWrapper ? "" : "mt-8"} ${
+        showOnMobile ? "block" : "hidden lg:block"
+      } max-w-lg animate-rise-in`}
       style={{ animationDelay: "220ms" }}
     >
       <div className="atelier-surface rounded-[26px] p-5 shadow-atelier-md transition-shadow duration-500 hover:shadow-atelier-lg">
